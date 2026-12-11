@@ -18,6 +18,13 @@
 
 ## [Unreleased]
 
+（下次发布的变更）
+
+## [1.17.0-dev.1] — 2026-12-12
+
+> 预发布：适配 dsh 0.3.0-alpha.1（上游测试版）。按 VERSIONING §4.1，本版只发
+> `next`，`latest` 仍指向 1.16.2。
+
 ### dsh 0.3.0-alpha.1 兼容（Session/data 分层）
 
 - 支持范围扩到 `>=0.2.2-rc.1 <0.4.0-0`；`0.3.0-alpha.1` 登记进
@@ -41,6 +48,9 @@
   `e2e_real_components` 在 0.3 上跳过（legacy）。0.2.2 合成 fixture 有两类在
   0.3 上被新校验拒绝（`invalid persisted inbox splice`、undefined.length），
   属 fixture 差异；小型 / 91k fixture 可读。
+- **发布纪律**：dsh 测试版（alpha / beta / rc / dev）的适配只发插件预发布
+  （`X.Y.Z-dev.N` / `-rc.N`）到 `next`，`latest` 保持最后一个稳定版 dsh 兼容
+  版本；上游稳定且完整链路复核后再转稳定版（VERSIONING §4.1）。
 
 ### 事件缓存：内容感知估算 + 多会话实测
 
