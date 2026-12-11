@@ -12,7 +12,7 @@ const check = (label, cond, extra = '') => {
   if (!cond) failures++
 }
 
-const { foldTurnOutlineLinear, previewOf } = await import('../lib/fast-turn-outline.js')
+const { foldTurnOutlineLinear, previewOf, installTurnOutlineFastFold } = await import('../lib/fast-turn-outline.js')
 
 // ---- 上游实现的逐字复刻（dsh-session-turn-outline/lib/index.js:25-141）----
 const PROMPT_PREVIEW_LIMIT = 50
@@ -181,6 +181,69 @@ function buildEvents(turnCount) {
   const up = upstreamFold(events)
   const fast = foldTurnOutlineLinear(events)
   check('edge: blank prompt stays empty', JSON.stringify(up) === JSON.stringify(fast) && fast.turns[0].prompt === '')
+}
+
+// ---- 安装路径：0.3 的 sessionData State Map 与 0.2 的 projection registry ----
+{
+  const PROBE_HEADER = { version: 4, id: 'probe', createdAt: 0, isSeeded: false }
+  const makeDef = () => ({ key: 'turnOutline', stateVersion: 2, init: () => EMPTY_OUTLINE, apply: upstreamApply })
+  const doInstall = (ctx) => {
+    const status = {}
+    const disposers = []
+    installTurnOutlineFastFold({
+      ctx,
+      config: { fastTurnOutline: true },
+      stats: {},
+      log: () => {},
+      logErr: () => {},
+      safeGet: (c, name) => c.get(name),
+      disposers,
+      setPatchStatus: (name, value) => { status[name] = value },
+    })
+    return { status, disposers }
+  }
+  const probeEvents = [
+    { type: 'turn/start', seq: 0, data: { turn: 1 } },
+    { type: 'user/message', seq: 1, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'p' }] } },
+  ]
+
+  // 0.3：只替换 cold buildCell；live def.apply 必须保持上游实现，否则
+  // projection change feed 的 Object.is 视图门控会漏掉新 turn。
+  {
+    const def = makeDef()
+    const originalBuild = (d, header, cut, events) => {
+      let state = d.init(header, cut)
+      let observedSeq = -1
+      for (const e of events) { state = d.apply(state, e); observedSeq = e.seq }
+      return { state, observedSeq }
+    }
+    const states = { entries: new Map([['turnOutline', { def }]]), buildCell: originalBuild }
+    const { status, disposers } = doInstall({ get: (name) => name === 'sessionData' ? { states } : undefined })
+    check('install 0.3 state-map path: active', status.fastTurnOutline === 'active', JSON.stringify(status))
+    check('install 0.3 state-map path: live apply untouched', def.apply === upstreamApply)
+    check('install 0.3 state-map path: buildCell replaced', states.buildCell !== originalBuild)
+    const cell = states.buildCell(def, PROBE_HEADER, 0, probeEvents)
+    check('install 0.3 state-map path: linear buildCell emits the turn',
+      cell?.state?.turns?.[0]?.prompt === 'p', JSON.stringify(cell))
+    if (disposers.length > 0) disposers[0]()
+    check('install 0.3 state-map path: dispose restores buildCell', states.buildCell === originalBuild)
+  }
+
+  // 0.2：定义在 sessionProjections.registrations；替换 init/apply。
+  {
+    const def = makeDef()
+    const { status, disposers } = doInstall({
+      get: (name) => name === 'sessionProjections'
+        ? { registrations: new Map([['turnOutline', { def }]]) }
+        : undefined,
+    })
+    check('install 0.2 registry path: active', status.fastTurnOutline === 'active', JSON.stringify(status))
+    check('install 0.2 registry path: apply replaced', def.apply !== upstreamApply)
+    const state = def.apply(def.init(PROBE_HEADER, 0), probeEvents[0])
+    check('install 0.2 registry path: patched fold emits the turn', state?.turns?.[0]?.turn === 1, JSON.stringify(state))
+    if (disposers.length > 0) disposers[0]()
+    check('install 0.2 registry path: dispose restores apply', def.apply === upstreamApply)
+  }
 }
 
 // ---- 性能：线性实现必须显著快于上游（这个优化存在的理由）----

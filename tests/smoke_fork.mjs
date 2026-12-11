@@ -2,8 +2,14 @@
 // 1) apply/dispose 生命周期
 // 2) 零拷贝 fork 与官方 fork 的功能等价（header/事件序列/深冻结/store 状态）
 // 3) 补丁在能力缺失时回退官方实现
-import { Session, SessionStore } from '@deepseek-ai/dsh-session'
+import * as sessionMod from '@deepseek-ai/dsh-session'
 import { performance } from 'node:perf_hooks'
+
+const { Session, SessionStore } = sessionMod
+if (typeof Session !== 'function' || typeof SessionStore !== 'function') {
+  console.log('SKIP smoke_fork: dsh 0.3 moved Session/SessionStore to @deepseek-ai/dsh-session-store; legacy zero-copy fork retired')
+  process.exit(0)
+}
 
 // ---- mock cordis Context（覆盖插件与 SessionStore 用到的面） ----
 import { scopeOf } from '@deepseek-ai/dsh-scope'

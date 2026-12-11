@@ -33,48 +33,70 @@ const dshPkg = JSON.parse(readFileSync(join(dshRoot, 'package.json'), 'utf8'))
 
 // 插件开发/验证过的版本（与 lib/runtime.js 的 KNOWN_DSH_VERSIONS 保持一致，
 // 且必须落在 engines.dsh 声明的范围内）；不在列表里打 WARN（结构断言照跑，人工确认兼容性）
-const KNOWN_VERSIONS = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']
+const KNOWN_VERSIONS = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-alpha.1']
 console.log(`dsh version: ${dshPkg.version} (root: ${dshRoot})`)
 if (!KNOWN_VERSIONS.includes(dshPkg.version)) {
   warn(`dsh ${dshPkg.version} not in known list ${KNOWN_VERSIONS.join('/')}`, 'verify compatibility manually')
 }
 
 const src = (pkg, file) => readFileSync(join(dshRoot, 'node_modules', '@deepseek-ai', pkg, file ?? 'lib/index.js'), 'utf8')
+const is030 = dshPkg.version.startsWith('0.3.')
 
 // ---- dsh-session：fork 通道（零拷贝 fork 依赖） ----
+// 0.3 起 fork 从 SessionStore 迁到 SessionData（异步、数据层）；旧补丁退役，
+// 这里改为锁“新通道存在 + 旧挂载点确实消失”，防止退役判断变成静默失效。
 const sessionSrc = src('dsh-session')
-check('fork source present', sessionSrc.includes('fork(source, boundary, childSessionId)'))
-// fork 内部结构：0.1.7+ = _resolveForkSource + _forkBoundary + 模块级
-// buildForkSeed（含 marker 注入与 openTurnClosers）；0.1.3–0.1.5 = _forkSeed
-const forkInternalsNew = ['_resolveForkSource', '_forkBoundary', 'prepare(id, options)', 'enter(', 'announce('].every((m) => sessionSrc.includes(m))
-  && sessionSrc.includes('function buildForkSeed')
-const forkInternalsLegacy = ['_resolveForkSource', '_forkSeed', 'prepare(id, options)', 'enter(', 'announce('].every((m) => sessionSrc.includes(m))
-check('fork internals present (0.1.7 forkBoundary+buildForkSeed, or legacy forkSeed)',
-  forkInternalsNew || forkInternalsLegacy,
-  forkInternalsNew ? '(0.1.7 protocol)' : forkInternalsLegacy ? '(legacy protocol)' : '')
-// 0.1.3：create(childId, {eventState}) 是 fromRestore 零拷贝通道的公开入口
-check('restore channel (eventState shared-frozen -> fromRestore) present',
-  sessionSrc.includes('case "shared-frozen"') && sessionSrc.includes('Session.fromRestore'))
-check('create(id, options) convenience present (0.1.3 fork path)',
-  sessionSrc.includes('create(id, options)') && sessionSrc.includes('this.prepare(id, options)'))
-check('restored header validation present', sessionSrc.includes('validateRestoredSessionHeader'))
-// fork 的 meta 字段集：cut 走 options.inheritedEventCount，isSeeded 恒有；
-// parentSession 在 0.1.7–0.2.1 由原生设置、0.2.2 起移除。插件必须按原生行为
-// 对齐（否则同一版本内「走零拷贝」与「回退原生」产出的 header 不同）。
-const nativeSetsParent = sessionSrc.includes('parentSession: liveSource.id')
-check('native fork meta keeps isSeeded', sessionSrc.includes('isSeeded: true'))
-const forkPatchSrc = readFileSync(new URL('../lib/patches/zero-copy-fork.js', import.meta.url), 'utf8')
-check('fork patch aligns parentSession with native behavior',
-  forkPatchSrc.includes('nativeSetsParentSession')
-    && forkPatchSrc.includes("forkSource.includes('parentSession: liveSource.id')"),
-  nativeSetsParent ? `native sets it (dsh ${dshPkg.version})` : `native omits it (dsh ${dshPkg.version}); patch omits too`)
-check('inheritedEventCount option + SessionLogOffset export present',
-  sessionSrc.includes('inheritedEventCount') && sessionSrc.includes('SessionLogOffset'))
-// 0.1.3 seed cut 由事件流尾 marker 表达（backfill 推导前提）
-check('seed cut marker (session/end-seed inherited) present',
-  sessionSrc.includes('append("session/end-seed", { inherited: true })'))
-// live append 事件深冻结（shared-frozen 复用前提）
-check('live events deep-frozen on append', sessionSrc.includes('const event = deepFreeze({'))
+const storeSrc = src('dsh-session-store')
+const dataSrc = src('dsh-session-data')
+let forkInternalsNew = false
+let forkInternalsLegacy = false
+if (is030) {
+  check('SessionStore.fork retired (fork moved to SessionData)',
+    !storeSrc.includes('fork(source, boundary, childSessionId)'))
+  check('SessionData.fork is the new fork channel',
+    dataSrc.includes('fork(childId, options)'))
+  check('Session construction from data present',
+    storeSrc.includes('static fromData(') && storeSrc.includes('Session.fromData(data'))
+  check('fork seed builder + inherited marker present',
+    sessionSrc.includes('buildForkSeed')
+      && sessionSrc.includes('"session/end-seed"')
+      && sessionSrc.includes('inherited: true'))
+  check('live events deep-frozen on append',
+    storeSrc.includes('deepFreeze(event.data)') || storeSrc.includes('deepFreeze({'))
+} else {
+  check('fork source present', sessionSrc.includes('fork(source, boundary, childSessionId)'))
+  // fork 内部结构：0.1.7+ = _resolveForkSource + _forkBoundary + 模块级
+  // buildForkSeed（含 marker 注入与 openTurnClosers）；0.1.3–0.1.5 = _forkSeed
+  forkInternalsNew = ['_resolveForkSource', '_forkBoundary', 'prepare(id, options)', 'enter(', 'announce('].every((m) => sessionSrc.includes(m))
+    && sessionSrc.includes('function buildForkSeed')
+  forkInternalsLegacy = ['_resolveForkSource', '_forkSeed', 'prepare(id, options)', 'enter(', 'announce('].every((m) => sessionSrc.includes(m))
+  check('fork internals present (0.1.7 forkBoundary+buildForkSeed, or legacy forkSeed)',
+    forkInternalsNew || forkInternalsLegacy,
+    forkInternalsNew ? '(0.1.7 protocol)' : forkInternalsLegacy ? '(legacy protocol)' : '')
+  // 0.1.3：create(childId, {eventState}) 是 fromRestore 零拷贝通道的公开入口
+  check('restore channel (eventState shared-frozen -> fromRestore) present',
+    sessionSrc.includes('case "shared-frozen"') && sessionSrc.includes('Session.fromRestore'))
+  check('create(id, options) convenience present (0.1.3 fork path)',
+    sessionSrc.includes('create(id, options)') && sessionSrc.includes('this.prepare(id, options)'))
+  check('restored header validation present', sessionSrc.includes('validateRestoredSessionHeader'))
+  // fork 的 meta 字段集：cut 走 options.inheritedEventCount，isSeeded 恒有；
+  // parentSession 在 0.1.7–0.2.1 由原生设置、0.2.2 起移除。插件必须按原生行为
+  // 对齐（否则同一版本内「走零拷贝」与「回退原生」产出的 header 不同）。
+  const nativeSetsParent = sessionSrc.includes('parentSession: liveSource.id')
+  check('native fork meta keeps isSeeded', sessionSrc.includes('isSeeded: true'))
+  const forkPatchSrc = readFileSync(new URL('../lib/patches/zero-copy-fork.js', import.meta.url), 'utf8')
+  check('fork patch aligns parentSession with native behavior',
+    forkPatchSrc.includes('nativeSetsParentSession')
+      && forkPatchSrc.includes("forkSource.includes('parentSession: liveSource.id')"),
+    nativeSetsParent ? `native sets it (dsh ${dshPkg.version})` : `native omits it (dsh ${dshPkg.version}); patch omits too`)
+  check('inheritedEventCount option + SessionLogOffset export present',
+    sessionSrc.includes('inheritedEventCount') && sessionSrc.includes('SessionLogOffset'))
+  // 0.1.3 seed cut 由事件流尾 marker 表达（backfill 推导前提）
+  check('seed cut marker (session/end-seed inherited) present',
+    sessionSrc.includes('append("session/end-seed", { inherited: true })'))
+  // live append 事件深冻结（shared-frozen 复用前提）
+  check('live events deep-frozen on append', sessionSrc.includes('const event = deepFreeze({'))
+}
 
 // ---- dsh-session-persistence（contract 层）：API 重写，initFor 消失 ----
 const persistSrc = src('dsh-session-persistence')
@@ -107,10 +129,21 @@ check('generation filename v0/vN rule present',
   formatSrc.includes('session.jsonl') && formatSrc.includes('session.v${generation}.jsonl'))
 check('zstd artifact suffix .zstd', jsonlSrc.includes('".zstd"'))
 
-// ---- dsh-session-projection：预热依赖 ----
+// ---- dsh-session-projection：预热 / fold 依赖 ----
 const projSrc = src('dsh-session-projection')
-check('registry internals (registrations/cells WeakMap/cellFor/buildCell) present',
-  ['registrations = ', 'cells: ', 'new WeakMap()', 'cellFor', 'buildCell', 'stateVersion'].every((m) => projSrc.includes(m)))
+if (is030) {
+  // 0.3：fold 由 sessionData 的 State Map 驱动，definition 存在
+  // states.entries，registry 只保留 viewCells。快速 fold 挂到 State Map 上。
+  check('state Map internals (entries/def.apply/buildCell) present',
+    ['entries =', 'def.apply', 'buildCell', 'stateVersion'].every((m) => dataSrc.includes(m)))
+  const fastTurnSrc030 = readFileSync(new URL('../lib/fast-turn-outline.js', import.meta.url), 'utf8')
+  check('fast turnOutline resolves the 0.3 state entry',
+    fastTurnSrc030.includes("data?.states?.entries?.get?.('turnOutline')")
+      && fastTurnSrc030.includes('states.buildCell'))
+} else {
+  check('registry internals (registrations/cells WeakMap/cellFor/buildCell) present',
+    ['registrations = ', 'cells: ', 'new WeakMap()', 'cellFor', 'buildCell', 'stateVersion'].every((m) => projSrc.includes(m)))
+}
 
 // ---- dsh-session-projection-cache：回填/补行依赖 ----
 const cacheSrc = src('dsh-session-projection-cache')
@@ -272,13 +305,23 @@ check('analysis probe: AgentHandle capture is opt-in and restores prototypes',
 //   1. 挂载点仍然存在（上游改名 → 插件静默 inactive，需要提前知道）；
 //   2. 默认值必须是 false（无收益却写 10MB 的能力不能默认开）；
 //   3. 上游 coldSnapshot 仍无生产调用者（若上游自己接上，本能力应退役）。
-check('cold write-back: hydratePrepared exists on cache (mount point)',
-  cacheSrc.includes('hydratePrepared(session, events)'))
-check('cold write-back: registry.hydrate is what gives us warm cells',
-  projSrc.includes('hydrate(session, checkpoint, events, baseSeq)'))
-check('cold write-back: upstream coldSnapshot still has no production caller',
-  !/\.coldSnapshot\(/.test(src('dsh-session-query')) && !/\.coldSnapshot\(/.test(src('dsh-api-session-controller')),
-  'plugin capability is worth keeping')
+if (is030) {
+  // 0.3：缓存自己负责 write-behind（create / turn-end / disposal 三个
+  // mandatory point），冷读由 checkpointRowsFor 供给；插件的 hydrate 回写退役。
+  check('cold write-back: upstream automatic checkpoint present',
+    ['checkpointRowsFor(', 'async write(session)', 'installWritePath'].every((m) => cacheSrc.includes(m)))
+  const coldWriteSrc = readFileSync(new URL('../lib/cold-writeback.js', import.meta.url), 'utf8')
+  check('cold write-back: retires on the automatic checkpoint cache',
+    coldWriteSrc.includes("setPatchStatus('coldWriteBack', 'retired')"))
+} else {
+  check('cold write-back: hydratePrepared exists on cache (mount point)',
+    cacheSrc.includes('hydratePrepared(session, events)'))
+  check('cold write-back: registry.hydrate is what gives us warm cells',
+    projSrc.includes('hydrate(session, checkpoint, events, baseSeq)'))
+  check('cold write-back: upstream coldSnapshot still has no production caller',
+    !/\.coldSnapshot\(/.test(src('dsh-session-query')) && !/\.coldSnapshot\(/.test(src('dsh-api-session-controller')),
+    'plugin capability is worth keeping')
+}
 check('cold write-back: defaults to false (measured no speedup, writes ~10MB)',
   /coldWriteBack:\s*false/.test(configSrc))
 // 共享 identity 构造器：字段顺序与条件展开必须与上游 identityOf 逐字一致，
@@ -313,11 +356,18 @@ check('turnOutline: fast fold mirrors the same preview limits',
   fastTurnSrc.includes('PROMPT_PREVIEW_LIMIT = 50') && fastTurnSrc.includes('RESPONSE_PREVIEW_LIMIT = 120'))
 check('turnOutline: install is gated by a runtime equivalence probe',
   fastTurnSrc.includes('buildEquivalenceProbe') && fastTurnSrc.includes('probeEqual'))
-check('turnOutline: def.apply is a forwarding wrapper (no raw source available)',
-  // 记录这个事实：投影注册表把 definition.apply 包成
-  // `(state, event) => definition.apply(state, event)`，所以插件拿不到原始源码、
-  // 无法用特征串校验——这正是必须用运行时等价探针的原因。
-  projSrc.includes('apply: (state, event) => definition.apply(state, event)'))
+if (is030) {
+  check('turnOutline: state registry wraps apply (no raw source available)',
+    // 0.3 的 State Map 同样把 definition.apply 包成转发函数：
+    // `(state, event) => registration.apply(state, event)`。
+    dataSrc.includes('apply: (state, event) => registration.apply('))
+} else {
+  check('turnOutline: def.apply is a forwarding wrapper (no raw source available)',
+    // 记录这个事实：投影注册表把 definition.apply 包成
+    // `(state, event) => definition.apply(state, event)`，所以插件拿不到原始源码、
+    // 无法用特征串校验——这正是必须用运行时等价探针的原因。
+    projSrc.includes('apply: (state, event) => definition.apply(state, event)'))
+}
 
 // ---- 内存预算（v1.9）----
 // 依据：dsh 的事件缓存全部按「会话条数」限容，没有一处按字节。实测一份 24 万

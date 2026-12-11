@@ -1,8 +1,9 @@
 # 架构与实现
 
-> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.2.2-rc.1** 为准。dsh 每升一个
-> 版本，文中的方法名与结构都可能变化——升级后请以 `tests/verify_compat.mjs` 的
-> 断言结果和实际 `stats.get` 为准，不要默认本文仍然成立。
+> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.3.0-alpha.1** 为准，并保留
+> 0.2.2 的关键差异。dsh 每升一个版本，文中的方法名与结构都可能变化——升级后请以
+> `tests/verify_compat.mjs` 的断言结果和实际 `stats.get` 为准，不要默认本文仍然
+> 成立。
 
 本文面向维护者：说明每个能力针对的具体阻塞点、如何探测宿主结构、装上之后改变了
 什么、探测失败时会发生什么，以及如何新增一个能力。
@@ -105,13 +106,19 @@ v1.9.0 及之前的一个真实 bug：**打开 `backfillOnBoot` 不会补跑扫�
 **与原生对齐**：0.2.2 起原生 fork 不再给子会话写 `parentSession`，补丁必须与同版本
 原生行为一致。实现按原生源码探测 `nativeSetsParentSession`，两代都对。
 
-**探测失败**：`SessionStore.fork` 不存在 → `inactive`；`sessions` 服务缺失 →
+**探测失败**：`SessionStore.fork` 不存在且检测到 `sessionData` → `retired`（0.3）；
+`SessionStore.fork` 不存在且无 `sessionData` → `inactive`；`sessions` 服务缺失 →
 `inactive`；运行期抛错 → 打日志并回退原生（计入 `stats.fallbacks`）。
 
 **已知局限**：dsh 0.2.2 的服务端 `session/fork` RPC 不再调用这个方法，改为自建
 `buildForkSeed` 后走 `agents.create({seed})`。所以本补丁在 Web UI 的分支会话链路上
 **从未被调用**（实测 `stats.forks = 0`）。直测（`debugApi` 暴露的 `debug.fork`）
 仍有收益，量级见 MEASUREMENTS §1.4。
+
+**0.3 退役**：`SessionStore.fork` 与其协议在 0.3.0-alpha.1 中消失；fork 迁到
+`SessionData.fork(childId, options)`（异步、数据层），新的 fork seed 通过
+`buildForkSeed` 复用冻结前缀。插件不再安装该补丁，`stats.patches.zeroCopyFork`
+为 `retired`。
 
 ### 3.2 分片 materialize
 
@@ -140,7 +147,14 @@ v1.9.0 及之前的一个真实 bug：**打开 `backfillOnBoot` 不会补跑扫�
 
 ### 3.3 turnOutline 折叠加速
 
-**patch 什么**：`registry.registrations.get('turnOutline').def.apply` 与 `.def.init`。
+**patch 什么**：0.2.x 替换 `registry.registrations.get('turnOutline').def.apply` 与
+`.def.init`；0.3.x 只替换 `sessionData.states.buildCell` 的 `turnOutline` 分支
+（冷读构建），**live `def.apply` 保持上游**。
+
+**为什么 0.3 不动 live apply**：0.3 的 projection change feed 用
+`wire.view(state)` 的 `Object.is` 门控。若 live apply 原地修改 `turns` 数组，视图
+引用不变，新 turn 不会推送。冷读只构建一次 cell，`buildCell` 内部用线性 fold 即可；
+live 继续走上游 apply，每次返回新数组，change feed 正常。
 
 **为什么能省**：上游 `apply` 每次 `turn/start` 执行 `turns: [...state.turns, next]`、
 每次 `user/message` / `turn/end` 执行 `turns: [...state.turns.slice(0, -1), fixed]`
@@ -157,11 +171,12 @@ MEASUREMENTS §1.2–§1.3。
 3. **安装前跑运行时等价探针**：15 条覆盖全部分支的合成事件流，分别跑上游 `apply`
    与我们的 fold，`JSON.stringify` 结果必须相等，否则 `inactive` 并打日志。
 
-> 为什么用运行时探针而不是源码特征串：投影注册表把 `definition.apply` 包成了
-> `(state, event) => definition.apply(state, event)`，**拿不到原始源码**。
+> 为什么用运行时探针而不是源码特征串：0.2 的 projection registry 与 0.3 的
+> State Map 都把 `definition.apply` 包成了转发函数，**拿不到原始源码**。
 
-另外 `init` 必须返回**新的**可变状态——上游 `init` 返回模块级共享的 `EMPTY_OUTLINE`
-常量，原地改它会污染所有会话。
+另外，0.2 路径下 `init` 必须返回**新的**可变状态——上游 `init` 返回模块级共享的
+`EMPTY_OUTLINE` 常量，原地改它会污染所有会话。0.3 的 `buildCell` 直接使用线性
+fold 新建的状态，不经过上游 `init`。
 
 ### 3.4 事件缓存字节预算
 

@@ -23,17 +23,23 @@ export function makeClient({ origin, token }) {
     return h
   }
 
-  // 用 launch token 换 API cookie。redirect:'manual' 才能读到 302 的 set-cookie。
+  // 用 launch token 换 API cookie。redirect:'manual' 才能读到 3xx 的 set-cookie。
+  // 0.2.x：/connect?token=...&interactions=none（302）
+  // 0.3.x：/?token=...（303）；两种都试，保持探针跨版本可用。
   async function connect() {
-    const url = new URL('/connect', base)
-    url.searchParams.set('token', token)
-    url.searchParams.set('interactions', 'none')
-    const res = await fetch(url, { redirect: 'manual', headers: headers() })
-    if (res.status !== 302) throw new Error(`/connect expected 302, got ${res.status}`)
-    const raw = res.headers.getSetCookie?.() ?? []
-    const pair = raw.map((c) => c.split(';', 1)[0]).filter((c) => c.includes('=')).join('; ')
-    if (pair === '') throw new Error('/connect returned no session cookie')
-    cookie = pair
+    for (const route of ['/connect', '/']) {
+      const url = new URL(route, base)
+      url.searchParams.set('token', token)
+      if (route === '/connect') url.searchParams.set('interactions', 'none')
+      const res = await fetch(url, { redirect: 'manual', headers: headers() })
+      const raw = res.headers.getSetCookie?.() ?? []
+      const pair = raw.map((c) => c.split(';', 1)[0]).filter((c) => c.includes('=')).join('; ')
+      if ((res.status === 302 || res.status === 303) && pair !== '') {
+        cookie = pair
+        return cookie
+      }
+    }
+    throw new Error('auth handshake returned no session cookie')
     return cookie
   }
 

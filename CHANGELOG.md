@@ -18,6 +18,30 @@
 
 ## [Unreleased]
 
+### dsh 0.3.0-alpha.1 兼容（Session/data 分层）
+
+- 支持范围扩到 `>=0.2.2-rc.1 <0.4.0-0`；`0.3.0-alpha.1` 登记进
+  `KNOWN_DSH_VERSIONS` 与 `verify_compat`。
+- **fastTurnOutline 重挂**：0.3 把投影 fold 迁到 `sessionData.states`。只替换
+  `states.buildCell` 的冷读构建（线性 fold），live `def.apply` 保持上游，避免
+  `Object.is` 视图门控漏推送。91k / 11,376 turn 冷读 **3,810 → 2,904 ms**
+  （−23.8%）。
+- **zeroCopyFork retired**：`SessionStore.fork` 消失，fork 迁到
+  `SessionData.fork`；新数据层复用冻结前缀。状态显示 `retired`。
+- **coldWriteBack retired**：0.3 投影缓存自动 write-behind（创建 / turn-end /
+  disposal），`hydratePrepared` 移除；启用时状态 `retired`。
+- **保留 active**：memoryBudget、chunkedMaterialize、renderTiming / historyBudget
+  作用点未变；memoryBudget 在 91k 会话上记录 1 条 / 91,050 事件 / 127.6 MiB。
+- **运行时复核**：5 × 91k passive read 在 512 MiB 保留 4 条 / 510.1 MiB
+  （淘汰 1 次），256 MiB 保留 2 条 / 255.1 MiB（淘汰 3 次）；真实 60k 事件
+  materialize 原生 2 帧 / 69,877 B → 分片 3 帧 / 71,215 B，逐帧解压字节一致；
+  `debug.heap` / `debug.projectionCache` 正常，`debug.sessions` 的分析字段
+  （`preparedLogEvents` / `sameSessionObject`）在 0.3 上为 null/false。
+- **测试**：`npm test` 16/16、403 断言；`verify_compat` 97；`smoke_fork` /
+  `e2e_real_components` 在 0.3 上跳过（legacy）。0.2.2 合成 fixture 有两类在
+  0.3 上被新校验拒绝（`invalid persisted inbox splice`、undefined.length），
+  属 fixture 差异；小型 / 91k fixture 可读。
+
 ### 事件缓存：内容感知估算 + 多会话实测
 
 - **估算改为内容采样**：`lib/event-bytes.js` 按事件类型分层（类型内 ≤1024 个

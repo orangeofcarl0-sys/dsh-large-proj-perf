@@ -11,8 +11,9 @@
 > - **1.10.0（破坏性）**移除三项在 dsh 0.2.2 上恒不生效的能力，配置键从 22 个减到
 >   17 个（`warmupEnabled` / `warmOnCreated` / `fastInitFor` / `preparedCacheTrim` /
 >   `preparedCacheSize` 已删除），并修掉「改配置不生效」的晚绑定 bug。
-> - 支持范围收紧为 **dsh >= 0.2.2-rc.1 且 < 0.3.0**。更旧的 dsh 上会被加载门禁
->   跳过（日志 `skipping profile bundle`）。
+> - 支持范围 **dsh >= 0.2.2-rc.1 且 < 0.4.0**；0.3.0-alpha.1 已适配（fast fold
+>   重挂 `sessionData.states.buildCell`，zero-copy fork / 冷读回写退役）。更旧或
+>   更新的 dsh 会被加载门禁跳过（日志 `skipping profile bundle`）。
 > - 性能里程碑：**1.8.0** 冷读 21.2 s → 3.0 s；**1.9.0** 稳态 RSS 1324 → 690 MB；
 >   **1.12.0** 浏览器侧离屏行 containment，批量翻页阻塞 2 836 → 1 489 ms（约 −47%），
 >   首次实测渲染链路。
@@ -33,13 +34,15 @@ DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长
 
 ![有插件 vs 无插件：冷读 21.2→3.0 秒，Web 首行 5.03→3.63 秒，打开峰值 Host 堆增量 +217→+118.7 MiB，批量翻页阻塞 2836→1489 毫秒；稳态内存持平；缓存预算无预算 776.9 MiB → 512 MiB 保留 4 条 662.4 MiB / 256 MiB 保留 2 条 433.1 MiB](docs/assets/plugin-vs-none.svg)
 
-- **turnOutline 折叠加速**（默认开）：冷读 **21.2 s → 3.0 s**，把 O(n²) 的整数组复制换成 O(n)。
+*图为 dsh 0.2.2-rc.5 实测；0.3.0-alpha.1 的复核（91k / 11,376 turn：3,810 → 2,904 ms）见 [MEASUREMENTS §2.4.8](docs/MEASUREMENTS.md#248-dsh-030-alpha1-复核)。*
+
+- **turnOutline 折叠加速**（默认开）：0.2.2 冷读 **21.2 s → 3.0 s**，把 O(n²) 的整数组复制换成 O(n)；0.3.0-alpha.1 上同链路复核 3,810 → 2,904 ms（−24%，91k / 11,376 turn）。
 - **事件缓存字节预算**（默认开，512 MiB）：无预算 5 条 776.9 MiB → 512 MiB 4 条 662.4 MiB / 256 MiB 2 条 433.1 MiB；按内容估算，真实会话的条目数随消息分布变化。
 - **离屏行 containment**（默认开）：批量翻页阻塞 **2 836 → 1 489 ms（−47%）**，最长任务 416 → 244 ms。
 - **分片 materialize**（默认开）：落盘 2 帧 → 6 帧，消除超大会话的 `RangeError`。
-- **零拷贝 fork**（默认开）：直测 **−16% ~ −21%**；但 Web UI 走 `agents.create({seed})`，不经过该补丁，`stats.forks = 0`。
+- **零拷贝 fork**（默认开）：0.2.2 直测 **−16% ~ −21%**；Web UI 走 `agents.create({seed})`，不经过该补丁，`stats.forks = 0`。dsh 0.3 起 fork 迁到 `SessionData`，该补丁 **retired**（上游数据层复用冻结前缀）。
 - **渲染耗时诊断**（默认关）：五段归因、`ws.send` 拆写队列与 deflate、LoAF 脚本归属；只采集，不改变渲染行为。
-- **历史窗口预算 / 冷读回写 / 冷会话补行**（默认关）：按需收紧页字节；回写无耗时收益；补行在启动 15 s 后批量写。
+- **历史窗口预算 / 冷读回写 / 冷会话补行**（默认关）：按需收紧页字节；0.2.2 回写无耗时收益，0.3 起上游自动 checkpoint 写回，插件回写 **retired**；补行在启动 15 s 后批量写。
 - **V8 heap 上限告警**：启动时检查，过低时提示 `--max-old-space-size`。
 
 数字来源与测量边界见 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)（时间/空间）与
@@ -62,7 +65,8 @@ DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长
 零拷贝 fork 挂在 `SessionStore.prototype.fork` 上，而 dsh 0.2.2 的服务端
 `session/fork` RPC 改走 `agents.create({seed})`，**不再调用该方法**——实测 Web UI
 分支会话后 `stats.forks = 0`。补丁本身有效（用 `debugApi` 的 `debug.fork` 直测），
-但在 UI 链路上是死代码。
+但在 UI 链路上是死代码。dsh 0.3 起 `SessionStore.fork` 已不存在，补丁状态为
+`retired`，不再安装。
 
 **② 插件日志在默认配置下不可见。**
 
@@ -133,7 +137,7 @@ node --max-old-space-size=8192 <dsh 入口> web
 | `memoryBudgetBytes` | `536870912` | 字节 | 事件缓存总预算（512 MiB，按内容估算）；`0` 关闭 |
 | `clientContainment` | `true` | — | 长转录离屏行 `content-visibility`（批量翻页阻塞约 −47%） |
 | `heapWarnBytes` | `6442450944` | 字节 | heap 上限告警阈值（6 GiB） |
-| `zeroCopyFork` | `true` | — | 零拷贝 fork |
+| `zeroCopyFork` | `true` | — | 零拷贝 fork（0.2.x；0.3 起 retired） |
 | `slowForkWarnMs` | `100` | ms | fork 耗时超过此值打告警 |
 | `chunkedMaterialize` | `true` | — | 分片落盘 |
 | `materializeChunkEvents` | `50000` | 事件 | 每帧事件数（下限 1000） |
@@ -194,8 +198,8 @@ curl -X POST http://127.0.0.1:3080/dsh-large-proj-perf/api/config.set \
 
 ```jsonc
 {
-  "dshVersion": "0.2.2-rc.1",
-  "patches": { "zeroCopyFork": "active", "fastTurnOutline": "active", ... },
+  "dshVersion": "0.3.0-alpha.1",
+  "patches": { "zeroCopyFork": "retired", "fastTurnOutline": "active", ... },
   "forks": 0, "zeroCopy": 0, "fallbacks": 0, "forkRecent": [],
   "memoryBudget": { "budgetBytes": 536870912, "cachedEntries": 0, "cachedEvents": 0, "estimatedBytes": 0, "memoEntries": 0, "memoBytes": 0 }, // 关闭时恒为 null
   "memoryBudgetTrimmed": 0, "memoryBudgetFreedBytes": 0, "memoryBudgetOverBudget": 0,
@@ -247,7 +251,7 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 
 **日志出现 `skipping profile bundle`**
 插件被 dsh 的版本门禁拦下了。从 dsh 0.2.1 起，门禁读插件 `package.json` 的
-`engines.dsh`；本插件声明 `>=0.2.2-rc.1 <0.3.0-0`。dsh 超出该范围时，要么升级插件，
+`engines.dsh`；本插件声明 `>=0.2.2-rc.1 <0.4.0-0`。dsh 超出该范围时，要么升级插件，
 要么用 `dsh plugin allow-version <pkg>@<ver> --profile web` 做精确版本豁免（有风险）。
 
 **API 请求 404 或连不上**
@@ -268,11 +272,12 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 - **这是被动优化**，削减不了正在使用的 live 事件树（每会话数百 MB 是物理成本）。
   建议配合 [dsh-fresh-start](https://github.com/orangeofcarl0-sys/dsh-fresh-start)
   主动控制会话规模。
-- **零拷贝 fork 在 dsh 0.2.2 的 UI fork 链路上不生效**（原因见上）。
-- **只验证过 dsh 0.2.2**。`engines.dsh` 声明为 `>=0.2.2-rc.1 <0.3.0-0`——更旧的
-  dsh 上插件能力已基本为零（v1.10.0 移除三项依赖旧结构的能力后，0.1.x 只剩零拷贝
-  fork 与分片 materialize），因此直接由门禁拒绝，而不是让用户装上一个近乎空转的
-  插件。0.3.x 上会被同样拒绝，届时需要新版本插件。
+- **零拷贝 fork 在 dsh 0.2.2 的 UI fork 链路上不生效**（原因见上）；dsh 0.3 起
+  `SessionStore.fork` 不存在，补丁状态为 `retired`。
+- **验证过 dsh 0.2.2-rc.1→rc.5 与 0.3.0-alpha.1**。`engines.dsh` 声明为
+  `>=0.2.2-rc.1 <0.4.0-0`——更旧的 dsh 上插件能力已基本为零（v1.10.0 移除三项依赖
+  旧结构的能力后，0.1.x 只剩分片 materialize），因此直接由门禁拒绝，而不是让用户
+  装上一个近乎空转的插件。0.4.x 上会被同样拒绝，届时需要新版本插件。
 - **打开一个会话的字节大头取决于会话类型**：长会话（30 000 turn）是投影主导——
   实测 74 KB 消息 + **6.76 MB 投影**（`turnOutline` 装着全部 turn）；重会话
   （300 turn / 620 次工具调用）反过来，**1.73 MB 消息 + 68 KB 投影**。两种都不是
@@ -319,7 +324,7 @@ node tools/runtime-probe/run.mjs --home <隔离 home> --agents <agents home> \
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 维护者 | 问题分类、各能力的探测与实现、装配契约、如何新增能力 |
 | [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) | 维护者 | 时间/空间两维度的实测数据、测量边界、已移除能力的记录 |
 | [docs/RENDER-ANALYSIS.md](docs/RENDER-ANALYSIS.md) | 维护者 | 浏览器渲染链路：静态机制、真实浏览器实测、瓶颈排序与上游建议 |
-| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | 维护者 | 版本矩阵、0.2.2 的五处破坏性变更、插件清单规范 |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | 维护者 | 版本矩阵、0.2.2 / 0.3 的破坏性变更、插件清单规范 |
 | [docs/HARNESS-COMPARISON.md](docs/HARNESS-COMPARISON.md) | 参考 | 其他 coding agent harness 怎么处理长会话 |
 | [docs/PUBLISHING.md](docs/PUBLISHING.md) | 发布者 | 发布流程与约定 |
 | [CHANGELOG.md](CHANGELOG.md) | — | 版本变更记录 |

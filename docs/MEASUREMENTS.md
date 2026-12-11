@@ -4,7 +4,7 @@
 **空间**（它在内存里占多少）、**渲染**（浏览器把窗口画出来要多久——完整版在
 [RENDER-ANALYSIS.md](RENDER-ANALYSIS.md)，这里只放摘要）。
 
-- 被测 dsh：`0.2.2-rc.1`
+- 被测 dsh：`0.2.2-rc.1`（§1–§2.4.7 的历史基线）；`0.3.0-alpha.1`（§2.4.8 复核）
 - 素材：24 万事件 / 18.1 MB（zstd）的 v4 会话，用真实 `SessionStore` +
   真实 `JsonlSessionPersistence` 生成
 - 环境：Windows 10.0.26200、Node 24.14.1、隔离 home、`--max-old-space-size=2048`
@@ -381,6 +381,51 @@ p50 为 4,236，接近语料 4,421）。单个样本：
 256 MiB 保留 2 个，比 512 少 137.8 MiB（−22.7%）。这比 91k 均匀消息 fixture
 的“512→4、256→2”更接近真实工具主导会话；也说明预算阈值必须按每会话中值
 大小和事件分布定，而不是固定“几个会话”。
+
+#### 2.4.8 dsh 0.3.0-alpha.1 复核
+
+0.3.0-alpha.1 把 Session/data 分层：SessionStore 不再 fork，投影 fold 迁到
+sessionData State Map，投影缓存自动 write-behind。用 91k 事件 / 11,376 turn 的
+`session-mem-probe-91k-1` 做 passive `session/projections`（新进程，清空
+`storages/session_projcache`）：
+
+| 配置 | 首次冷读 | 同进程二次 |
+|---|---:|---:|
+| fastTurnOutline off | 3,810 ms | 179 ms |
+| fastTurnOutline on（buildCell 线性 fold） | **2,904 ms** | 148 ms |
+
+首次读 −23.8%；二次读由 observation cache 命中，差异在噪声内。0.3 的上游
+`turnOutline` 仍是 O(n²)，但该 fixture 的 turn 数（11,376）小于 0.2.2 的 20k
+turn 场景，所以绝对收益小于 `21.2 → 3.0 s` 那组；240k / 20k-turn 会话没有可读的
+0.3 fixture，未重测。
+
+运行时状态：`fastTurnOutline=active`、`memoryBudget=active`、
+`chunkedMaterialize=active`、`zeroCopyFork=retired`、`coldWriteBack=off`。
+`memoryBudget` 在 91k 会话上记录 1 条 / 91,050 事件 / 估算 127.6 MiB。
+
+5 × 91k passive read（同一进程，`DSH_PERF_MEMORY_BUDGET_BYTES` 设预算）：
+
+| 预算 | 保留条目 | 估算字节 | 淘汰次数 |
+|---|---:|---:|---:|
+| 512 MiB | 4 | 510.1 MiB | 1 |
+| 256 MiB | 2 | 255.1 MiB | 3 |
+
+与 0.2.2 的结论一致：预算按内容估算生效，只淘汰 `refs === 0` 的条目。
+
+真实 JSONL materialize（0.3 的 `encodeMaterialization`，60k 事件）：原生
+2 帧 / 69,877 B → 分片 3 帧 / 71,215 B，逐帧解压后字节完全一致；分片只多约
+1.9% 的帧开销。
+
+分析端点：`debug.heap` / `debug.projectionCache` 正常；`debug.sessions` 正常返回，
+但 0.3 的 prepared entry 不再持有 `session.log`，`preparedLogEvents` /
+`sameSessionObject` 为 null/false（分析端点形状漂移，默认关门）。passive read
+不会写投影缓存行（`debug.projectionCache` rows=0）；自动 write-behind 只覆盖
+live 会话。
+
+数据兼容：0.2.2 生成的部分 fixture 在 0.3 上被新校验拒绝
+（`invalid persisted inbox splice`、`Cannot read properties of undefined
+(reading 'length')`），属于 fixture 与新 data 层校验的差异，不是插件回归；
+小型会话与 91k fixture 可读。
 
 ### 2.5 为什么「18 MB 的会话 → 149 MB 增量」
 

@@ -11,17 +11,24 @@
 // 与 mock 套件的区别：这里的分支判定、特征探测、编码字节全部由真实源码决定，
 // 上游一旦改动就会在这里暴露（mock 会继续「自洽地通过」）。
 
-import { Session, SessionStore, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import * as sessionMod from '@deepseek-ai/dsh-session'
 // 0.2.1 起 jsonl 后端改为 cordis 插件形态（导出 name/apply/Config），不再导出
 // default 类。真实实例经 Context.plugin 装载后从 ctx.sessionPersistence 取得，
 // 原型链仍是真实的 JsonlSessionPersistence.prototype。
 import { Context } from '@deepseek-ai/cordis'
 import * as jsonlPlugin from '@deepseek-ai/dsh-session-persistence-jsonl'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import * as projectionMod from '@deepseek-ai/dsh-session-projection'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decodeAllFrames, countFrames } from './zstd_frames.mjs'
+
+const { Session, SessionStore, SESSION_FORMAT_VERSION } = sessionMod
+const SessionProjectionRegistry = projectionMod.default ?? projectionMod.SessionProjectionRegistry
+if (typeof Session !== 'function' || typeof SessionStore !== 'function') {
+  console.log('SKIP e2e_real_components: dsh 0.3 moved Session/SessionStore to @deepseek-ai/dsh-session-store; legacy registry/fork paths retired')
+  process.exit(0)
+}
 
 let failures = 0
 const check = (label, cond, extra = '') => {

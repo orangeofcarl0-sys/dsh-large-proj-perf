@@ -1,8 +1,8 @@
 # 兼容性与插件规范
 
-> **验证边界**：本文的实测结论以 **dsh 0.2.2-rc.5** 为当前基准；rc.1→rc.5 的
-> 每个版本都做过关键包逐文件比对。版本矩阵里每一行的结论来自该版本发布时对关键包
-> 源码的逐字节比对，不是对未来的预测。
+> **验证边界**：本文的实测结论以 **dsh 0.3.0-alpha.1** 为当前基准；0.2.2-rc.1→rc.5
+> 与 0.3.0-alpha.1 的每个版本都做过关键包逐文件比对。版本矩阵里每一行的结论来自
+> 该版本发布时对关键包源码的逐字节比对，不是对未来的预测。
 
 本文面向维护者：记录各 dsh 版本对插件作用点的影响、破坏性变更、两个容易混淆的
 版本语义，以及插件清单规范。
@@ -13,7 +13,7 @@
 
 | 概念 | 位置 | 含义 |
 |---|---|---|
-| **声明范围（允许）** | `package.json` 的 `engines.dsh` | `>=0.2.2-rc.1 <0.3.0-0`。dsh 的加载门禁只读这一项；范围内就允许加载 |
+| **声明范围（允许）** | `package.json` 的 `engines.dsh` | `>=0.2.2-rc.1 <0.4.0-0`。dsh 的加载门禁只读这一项；范围内就允许加载 |
 | **实测验证过** | `lib/runtime.js` 的 `KNOWN_DSH_VERSIONS` | 逐个版本跑过全量测试的清单。不在其中不会阻止加载，但会在启动时打 WARNING |
 | **门禁拒绝** | 同上 `engines.dsh` | 超出声明范围 → 日志 `skipping profile bundle`，插件不加载 |
 
@@ -22,17 +22,20 @@
 `tests/verify_compat.mjs` 有断言锁住这条（`verified list: every verified version
 falls inside engines.dsh`），并要求两处清单逐项相同。
 
-升级 dsh 到 0.3.x 时门禁会拒绝——那时必须先更新 `engines.dsh`，再补充实测。
+升级 dsh 到新的 0.3.x / 0.4.x 时先跑 `verify_compat`；0.3.0-alpha.1 已适配并登记，
+新的 0.3.x 小版本若作用点未变会直接通过。跨到 0.4.x 时门禁会拒绝——那时必须先更新
+`engines.dsh`，再补充实测。
 
 ## 版本矩阵
 
 按时间顺序，记录每个版本对插件作用点的影响。
 
 > **0.2.2-rc.1 之前的行是历史记录，不是当前支持范围。** v1.10.1 起
-> `engines.dsh` 收紧为 `>=0.2.2-rc.1 <0.3.0-0`，更旧的版本会被加载门禁直接拒绝
-> （日志 `skipping profile bundle`）。保留这些行是因为它们解释了现有代码里那些
-> 历史分支（`0.1.3 eventState` 协议、legacy `encodeMaterialization` 签名）的来历——
-> 删掉之后这些分支会变成无从追溯的考古谜题。
+> `engines.dsh` 为 `>=0.2.2-rc.1 <0.4.0-0`（0.3.0-alpha.1 适配完成前曾收紧到
+> `<0.3.0`），更旧的版本会被加载门禁直接拒绝（日志 `skipping profile bundle`）。
+> 保留这些行是因为它们解释了现有代码里那些历史分支（`0.1.3 eventState` 协议、
+> legacy `encodeMaterialization` 签名）的来历——删掉之后这些分支会变成无从追溯的
+> 考古谜题。
 
 | dsh 版本 | 形态与影响 |
 |---|---|
@@ -49,10 +52,53 @@ falls inside engines.dsh`），并要求两处清单逐项相同。
 | **0.2.2-rc.1** | **五处变更**（见下节）。这是 0.2.x 线上第一个需要改插件代码的版本，也是当前支持下界 |
 | 0.2.2-rc.2 | **包版本刷新**。`npm test` 全绿（`verify_compat` 对 rc.2 的真实包源码跑全部特征断言，含新增的渲染链路上游形状断言），已登记进 `KNOWN_DSH_VERSIONS` |
 | 0.2.2-rc.3 / rc.4 / rc.5 | **同线小版本，作用点零变化**。逐版本比对：rc.3 只改 `dsh-api-session-controller/lib/typert.host.js` 的类型声明；rc.4 只给 `dsh-session-persistence-jsonl/lib/worker.cjs` 加 `CONTENT_REFUSED` 错误码；rc.5 无源码变化。七个作用点包（session / jsonl persistence / projection / turn-outline / query / session-controller / gateway）的源码逐字节一致。rc.5 上 `npm test` 13/13 全绿，三个版本均登记进 `KNOWN_DSH_VERSIONS` |
+| **0.3.0-alpha.1** | **Session/data 分层大更新**（见下节）。`Session`/`SessionStore` 迁到 `dsh-session-store`，fork 迁到 `SessionData.fork`；投影 fold 迁到 `sessionData.states`；投影缓存自动 write-behind。fast fold 重挂 `buildCell`；`zeroCopyFork` / `coldWriteBack` 退役。`npm test` 16/16、403 断言 |
 
 **未验证的版本**：`0.1.3` 正式版、`0.1.4`、`0.1.6` 从未实测（现已不在支持范围内）；
 `0.2.2` 的更高小版本出现时，先跑 `node tests/verify_compat.mjs` 与
 `npm test`，再决定是否登记。
+
+## 0.3.0-alpha.1：Session/data 分层
+
+### 结构变化
+
+| 0.2.2-rc.5 | 0.3.0-alpha.1 |
+|---|---|
+| `dsh-session` 导出 `Session` / `SessionStore` | `Session` / `SessionStore` 在 `dsh-session-store`；`dsh-session` 只保留类型、日志校验与 `buildForkSeed` |
+| `SessionStore.fork(source, boundary, childId)`（同步） | `SessionData.fork(childId, options)`（异步，数据层）；`SessionStore` 只负责 `prepare` / `enter` / `announce` |
+| projection fold 由 `sessionProjections.registrations` 的 `def.apply` 驱动 | fold 由 `sessionData.states`（`SessionStateRegistry`）驱动；定义在 `states.entries`，用 `entry.def.apply` |
+| 投影缓存 `hydratePrepared`，`coldSnapshot` 无生产调用者 | 自动 write-behind：session 创建 / `turn/end` / disposal 三个 mandatory checkpoint；冷读由 `checkpointRowsFor` 供给 |
+| `SessionStore.fork` 是零拷贝 fork 的唯一挂载点 | 挂载点消失；新数据层 fork 复用已冻结前缀 |
+| `turnOutline` 的 O(n²) `def.apply` | 仍是 O(n²)，但 fold 入口改为 `states.buildCell` |
+
+### 插件作用链路矩阵
+
+| 能力 | 0.3.0-alpha.1 状态 | 处理 |
+|---|---|---|
+| `fastTurnOutline` | **active（重挂）** | 只替换 `sessionData.states.buildCell` 的冷读构建，用线性 fold；live `def.apply` 保持上游，避免 0.3 的 `Object.is` 视图门控漏推送 |
+| `memoryBudget` | active | `sessionQuery._observations.cache`、`coldLogMemo`、`refs` 判据未变 |
+| `chunkedMaterialize` | active | `encodeMaterialization(meta, inheritedEventCount, events)` 未变 |
+| `renderTiming` / `historyBudget` | active（默认关，按需开） | controller 分页 / 投影入口未变 |
+| client containment | active | 上游行 wrapper 仍无 `content-visibility` |
+| `zeroCopyFork` | **retired** | `SessionStore.fork` 消失；新 fork 在数据层，上游已复用冻结前缀 |
+| `coldWriteBack` | **retired（默认 off）** | 上游自动 checkpoint 写回；插件不再挂 `hydratePrepared` |
+| backfill | 默认关；0.3 上仍按旧路径工作 | 冷读缓存语义变了，开启前先复核 |
+
+### 数据与测试
+
+- `SESSION_FORMAT_VERSION` 仍为 v4；`dsh-session-persistence-*` 新增
+  v0→v1→v2→v3→v4 迁移链。
+- 0.2.2 的合成 fixture 有两类不兼容：`invalid persisted inbox splice at session seq N`
+  与 `Cannot read properties of undefined (reading 'length')`。它们是 fixture / 校验
+  问题，不是插件回归；小型会话与 91k fixture（`session-mem-probe-91k-1`）可读。
+- 91k / 11,376 turn 的 passive `session/projections`：fast fold off **3,810 ms**，
+  on **2,904 ms**（−23.8%）；同进程二次 179 → 148 ms。详见 MEASUREMENTS §2.4.8。
+- 5 × 91k passive read 的字节预算复核：512 MiB 保留 4 条 / 510.1 MiB（淘汰 1 次），
+  256 MiB 保留 2 条 / 255.1 MiB（淘汰 3 次）。
+- 真实 0.3 JSONL materialize（60k 事件）：原生 2 帧 / 69,877 B → 分片 3 帧 /
+  71,215 B，逐帧解压字节完全一致。
+- `verify_compat` 97 断言；`npm test` 16/16、403 断言；`smoke_fork` 与
+  `e2e_real_components` 在 0.3 上跳过（legacy fork / registry 测试）。
 
 ## 0.1.3-alpha.2：persistence 重写
 
@@ -206,13 +252,14 @@ dsh 从插件 `package.json` 读两类信息，缺一不可：
 3. `npm test` 全通过（含真实组件 e2e），记下运行器打印的断言总数。
 4. 若新版本不在 `KNOWN_DSH_VERSIONS`，在 `lib/runtime.js` 与
    `tests/verify_compat.mjs` 两处登记（两处必须保持一致）。
-5. 实机启动 web profile，用 `stats.get` 确认各点位状态符合预期。真实状态键是
-   4 个常开补丁：`zeroCopyFork`、`chunkedMaterialize`、`fastTurnOutline`、
-   `memoryBudget`，外加三个默认关的能力：`coldWriteBack`、`renderTiming`、
-   `historyBudget`（关闭时值为 `off`）。heap 检查不在其中。
-   （`warmup` / `fastInitFor` / `preparedCacheTrim` 已于 v1.10.0 移除。）
+5. 实机启动 web profile，用 `stats.get` 确认各点位状态符合预期。常开补丁是
+   `chunkedMaterialize`、`fastTurnOutline`、`memoryBudget`；`zeroCopyFork` 在
+   0.2.x 为 `active`、0.3.x 为 `retired`。外加默认关的能力：`coldWriteBack`
+   （0.3.x 启用时 `retired`）、`renderTiming`、`historyBudget`（关闭时值为 `off`）。
+   heap 检查不在其中。（`warmup` / `fastInitFor` / `preparedCacheTrim` 已于
+   v1.10.0 移除。）
 6. v1.12 起插件带浏览器端 bundle。升级后除了服务端日志，还要确认浏览器控制台没有
    `client-modules` 装载错误——清单声明与文件不一致会让整个 `clientModules`
    服务启动失败（`tests/verify_compat.mjs` 有断言，但实机验证仍需做一次）。
-7. 如果这次升级需要更新 `engines.dsh`（例如跨到 0.3.x），同步更新 README 的支持
+7. 如果这次升级需要更新 `engines.dsh`（例如跨到 0.4.x），同步更新 README 的支持
    版本一行与 `docs/ARCHITECTURE.md` 顶部的验证边界。
