@@ -263,3 +263,7 @@ dsh 从插件 `package.json` 读两类信息，缺一不可：
    服务启动失败（`tests/verify_compat.mjs` 有断言，但实机验证仍需做一次）。
 7. 如果这次升级需要更新 `engines.dsh`（例如跨到 0.4.x），同步更新 README 的支持
    版本一行与 `docs/ARCHITECTURE.md` 顶部的验证边界。
+8. 如果适配目标是 dsh 的测试版（alpha / beta / rc / dev），插件必须发预发布
+   （`X.Y.Z-dev.N` / `-rc.N`）并挂 `next`，`latest` 保持在最后一个稳定版 dsh
+   兼容版本；上游稳定且完整链路复核后再转稳定版。规则见
+   [VERSIONING.md](VERSIONING.md) §4.1。

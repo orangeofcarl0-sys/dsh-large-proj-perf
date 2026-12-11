@@ -184,21 +184,48 @@ check('docs: RENDER-ANALYSIS stays under 300 lines', renderLines <= 300, `${rend
 {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
-  const versions = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((match) => match[1])
+  const versions = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]/gm)].map((match) => match[1])
   check('versioning: package.json matches the first CHANGELOG entry',
     versions[0] === pkg.version, `${pkg.version} vs ${versions[0]}`)
   check('versioning: Unreleased section exists', /^## \[Unreleased\]/m.test(changelog))
 
-  const parse = (value) => value.split('.').map(Number)
-  const isNewer = (left, right) => {
-    const a = parse(left)
-    const b = parse(right)
-    for (let i = 0; i < 3; i++) {
-      if (a[i] !== b[i]) return a[i] > b[i]
+  // 预发布号（1.17.0-dev.1）也参与排序；核心版本相同后，release > prerelease，
+  // prerelease 按 SemVer 的 identifier 规则比较（数字段 < 字母段）。
+  const parseVersion = (value) => {
+    const dash = value.indexOf('-')
+    const core = dash === -1 ? value : value.slice(0, dash)
+    return {
+      nums: core.split('.').map(Number),
+      pre: dash === -1 ? [] : value.slice(dash + 1).split('.'),
     }
-    return false
   }
-  const descending = versions.every((value, index) => index === 0 || isNewer(versions[index - 1], value))
+  const compareVersions = (left, right) => {
+    const a = parseVersion(left)
+    const b = parseVersion(right)
+    for (let i = 0; i < 3; i++) {
+      if (a.nums[i] !== b.nums[i]) return a.nums[i] > b.nums[i] ? 1 : -1
+    }
+    if (a.pre.length === 0 || b.pre.length === 0) {
+      if (a.pre.length === b.pre.length) return 0
+      return a.pre.length === 0 ? 1 : -1
+    }
+    for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+      if (i >= a.pre.length) return -1
+      if (i >= b.pre.length) return 1
+      const x = a.pre[i]
+      const y = b.pre[i]
+      const numericX = /^\d+$/.test(x)
+      const numericY = /^\d+$/.test(y)
+      if (numericX && numericY) {
+        if (Number(x) !== Number(y)) return Number(x) > Number(y) ? 1 : -1
+        continue
+      }
+      if (numericX !== numericY) return numericX ? -1 : 1
+      if (x !== y) return x > y ? 1 : -1
+    }
+    return 0
+  }
+  const descending = versions.every((value, index) => index === 0 || compareVersions(versions[index - 1], value) > 0)
   check('versioning: CHANGELOG versions strictly descend', descending, versions.join(' '))
   check('versioning: no duplicate CHANGELOG version', new Set(versions).size === versions.length)
 }

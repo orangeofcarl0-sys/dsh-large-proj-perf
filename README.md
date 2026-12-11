@@ -12,8 +12,10 @@
 >   17 个（`warmupEnabled` / `warmOnCreated` / `fastInitFor` / `preparedCacheTrim` /
 >   `preparedCacheSize` 已删除），并修掉「改配置不生效」的晚绑定 bug。
 > - 支持范围 **dsh >= 0.2.2-rc.1 且 < 0.4.0**；0.3.0-alpha.1 已适配（fast fold
->   重挂 `sessionData.states.buildCell`，zero-copy fork / 冷读回写退役）。更旧或
->   更新的 dsh 会被加载门禁跳过（日志 `skipping profile bundle`）。
+>   重挂 `sessionData.states.buildCell`，zero-copy fork / 冷读回写退役）。
+>   **dsh 测试版（alpha / beta / rc）的适配只通过插件预发布（`@next`）提供，
+>   `latest` 只跟稳定版 dsh**。更旧或更新的 dsh 会被加载门禁跳过（日志
+>   `skipping profile bundle`）。
 > - 性能里程碑：**1.8.0** 冷读 21.2 s → 3.0 s；**1.9.0** 稳态 RSS 1324 → 690 MB；
 >   **1.12.0** 浏览器侧离屏行 containment，批量翻页阻塞 2 836 → 1 489 ms（约 −47%），
 >   首次实测渲染链路。
