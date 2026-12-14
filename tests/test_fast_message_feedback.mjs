@@ -15,7 +15,7 @@ const check = (label, cond, extra = '') => {
   if (!cond) failures++
 }
 
-const { foldMessageFeedbackLinear, installMessageFeedbackFastFold } = await import('../lib/fast-message-feedback.js')
+const { foldMessageFeedbackLinear, probeMessageFeedback } = await import('../lib/fast-message-feedback.js')
 
 const HEADER = { version: 4, id: 'probe', createdAt: 0, isSeeded: false, delegationDepth: 0 }
 
@@ -106,55 +106,12 @@ function buildEvents(count) {
   check('edge: empty stream', JSON.stringify(up) === JSON.stringify(fast))
 }
 
-// ---- 安装路径：0.3 state-map，只改 cold buildCell ----
+// ---- 运行时等价探针 ----
 {
   const def = makeDef()
-  const originalBuild = (d, header, cut, events) => {
-    let state = d.init(header, cut)
-    let observedSeq = -1
-    for (const event of events) { state = d.apply(state, event); observedSeq = event.seq }
-    return { state, observedSeq }
-  }
-  const states = { entries: new Map([['messageFeedback', { def }]]), buildCell: originalBuild }
-  const status = {}
-  const disposers = []
-  installMessageFeedbackFastFold({
-    ctx: { get: (name) => name === 'sessionData' ? { states } : undefined },
-    config: { fastMessageFeedback: true },
-    stats: {},
-    log: () => {},
-    logErr: () => {},
-    safeGet: (ctx, name) => ctx.get(name),
-    disposers,
-    setPatchStatus: (name, value) => { status[name] = value },
-  })
-  check('install 0.3: active', status.fastMessageFeedback === 'active', JSON.stringify(status))
-  check('install 0.3: live apply untouched', def.apply === upstreamApply)
-  check('install 0.3: buildCell replaced', states.buildCell !== originalBuild)
-  const events = buildEvents(50)
-  const cell = states.buildCell(def, HEADER, 0, events)
-  const up = upstreamFold(events, def)
-  check('install 0.3: cell identical to upstream', JSON.stringify(cell.state) === JSON.stringify(up),
-    `targets=${cell?.state?.targets?.length}`)
-  check('install 0.3: observedSeq is last seq', cell.observedSeq === events.at(-1).seq)
-  if (disposers.length > 0) disposers[0]()
-  check('install 0.3: dispose restores buildCell', states.buildCell === originalBuild)
-}
-
-// ---- 配置关闭 ----
-{
-  const def = makeDef()
-  const originalBuild = (d, header, cut, events) => ({ state: d.init(header, cut), observedSeq: -1 })
-  const states = { entries: new Map([['messageFeedback', { def }]]), buildCell: originalBuild }
-  const status = {}
-  installMessageFeedbackFastFold({
-    ctx: { get: (name) => name === 'sessionData' ? { states } : undefined },
-    config: { fastMessageFeedback: false },
-    stats: {}, log: () => {}, logErr: () => {}, safeGet: (ctx, name) => ctx.get(name),
-    disposers: [], setPatchStatus: (name, value) => { status[name] = value },
-  })
-  check('config off: status off and buildCell untouched',
-    status.fastMessageFeedback === 'off' && states.buildCell === originalBuild, JSON.stringify(status))
+  check('probe: passes against upstream semantic mock', probeMessageFeedback(def) === true)
+  const broken = { ...def, apply: (state, event) => (event.type === 'assistant/message' ? state : upstreamApply(state, event)) }
+  check('probe: rejects a drifted upstream', probeMessageFeedback(broken) === false)
 }
 
 // ---- 性能：长会话上必须显著快于上游 ----

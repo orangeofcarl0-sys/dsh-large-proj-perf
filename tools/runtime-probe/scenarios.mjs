@@ -1,4 +1,5 @@
-// 十个运行时场景（A–J）。每个场景独立起停实例（除同进程 A/B），结果写 report。
+// 运行时场景（A–J；2.0 移除 E/G 后保留 A–D、F、H–J）。每个场景独立起停实例，
+// 结果写 report。
 //
 // 设计原则：
 //   - 所有测量都同时记录「插件计数器」与「外部墙钟/RSS」，因为插件对 materialize
@@ -42,7 +43,7 @@ function countFrames(buf) {
 }
 
 // 在单个实例上跑一段，返回统计快照。
-// beforeStart 在起进程之前执行（场景 G 用它清空投影缓存，以制造真正的冷读）。
+// beforeStart 在起进程之前执行（用于清空投影缓存，以制造真正的冷读）。
 async function withInstance({ home, agentsHome, profile, port, outDir, configPatch, extraEnv, beforeStart }, fn) {
   if (typeof beforeStart === 'function') await beforeStart()
   const server = await startDsh({ home, agentsHome, profile, port, outDir, extraEnv })
@@ -72,7 +73,7 @@ export async function clearProjectionCache(home) {
   return { cleared: files.length, dir }
 }
 
-// 某会话的缓存行是否已生成（场景 G 的验收点）。
+// 某会话的缓存行是否已生成。
 export function hasCacheRow(home, sessionId) {
   const dir = projCacheDir(home)
   if (!existsSync(dir)) return false
@@ -200,56 +201,9 @@ export async function scenarioD(opts) {
   })
 }
 
-// ---------- 场景 E：直测补丁点（debug.fork，同进程 A/B） ----------
-export async function scenarioE(opts) {
-  return withInstance({ ...opts, configPatch: { debugApi: true } }, async ({ server, client }) => {
-    // 先让源会话 live（debug.fork 走 SessionStore.fork，需要 live source）
-    let liveOk = true
-    let liveErr = null
-    try {
-      await client.rpc('session', 'rename', { sessionId: LONG, title: `probe-live-${Date.now()}` })
-    } catch (error) {
-      liveOk = false
-      liveErr = String(error?.message ?? error).slice(0, 300)
-    }
-    await new Promise((r) => setTimeout(r, 800))
-
-    const runs = {}
-    for (const [label, enabled] of [['native', false], ['zeroCopy', true]]) {
-      await client.configSet({ zeroCopyFork: enabled })
-      await client.statsReset()
-      const samples = []
-      for (let i = 0; i < 5; i++) {
-        try {
-          const r = await client.debugFork(LONG)
-          samples.push({ wallMs: +r.wallMs.toFixed(1), record: r.value.record })
-        } catch (error) {
-          samples.push({ error: String(error?.message ?? error).slice(0, 200) })
-        }
-        await new Promise((r) => setTimeout(r, 200))
-      }
-      const st = await client.stats()
-      const ms = samples.filter((s) => typeof s.wallMs === 'number').map((s) => s.wallMs).sort((a, b) => a - b)
-      runs[label] = {
-        samples,
-        n: ms.length,
-        min: ms[0] ?? null,
-        median: ms[Math.floor(ms.length / 2)] ?? null,
-        max: ms.at(-1) ?? null,
-        pluginForks: st.value.forks,
-        pluginZeroCopy: st.value.zeroCopy,
-        pluginFallbacks: st.value.fallbacks,
-        recordPaths: st.value.forkRecent.map((r) => r.path),
-      }
-    }
-    return { liveOk, liveErr, runs }
-  })
-}
-
 // ---------- 场景 F：分片落盘（两次独立进程，true / false 对比帧数） ----------
 //
-// 必须用真实 `session/fork` RPC 而不是 debug.fork：后者只调
-// SessionStore.fork（纯内存建 session，不落盘），materialize 由 agent 生命周期的
+// 必须用真实 `session/fork` RPC：materialize 由 agent 生命周期的
 // persistence.create 触发，只有走 agents.create 的路径才会写文件。
 async function materializeRun({ enabled }, opts) {
   return withInstance({ ...opts, extraEnv: { DSH_PERF_CHUNKED_MATERIALIZE: enabled ? 'true' : 'false', DSH_PERF_MIN_EVENTS: '2000000' } }, async ({ server, client }) => {
@@ -286,115 +240,6 @@ export async function scenarioF(opts) {
     // 端口未释放会让第二轮 EADDRINUSE 整个启动失败。startDsh 会先探测端口；
     // 这里给第二轮换一个端口，避免"端口刚释放"的竞态。
     disabled: await materializeRun({ enabled: false }, { ...opts, port: opts.port + 1 }),
-  }
-}
-
-// ---------- 场景 G：冷读回写的跨进程验证（v1.7 的决定性验收） ----------
-//
-// 要证明的事：同一会话「第一次冷读」之后缓存行被创建，**重启进程**再读就走快路径。
-//
-// 三个回合：
-//   G1 清空投影缓存 → 冷读（预期 ~16s，且插件应创建缓存行）
-//   G2 重启进程 → 再读（预期 ~0.3s，走 hydrate 命中）
-//   G3 对照组：清缓存 + coldWriteBack=false → 冷读 → 重启 → 再读（预期仍 ~16s）
-export async function scenarioG(opts) {
-  const LONG_ID = LONG
-  const coldRead = async (client) => {
-    await client.statsReset()
-    const t0 = performance.now()
-    const proj = await client.rpc('session', 'projections', { sessionId: LONG_ID })
-    const ms = performance.now() - t0
-    return { ms: +ms.toFixed(1), keys: Object.keys(proj.value?.values ?? {}).length, asOfSeq: proj.value?.asOfSeq }
-  }
-
-  // --- 回合 1：冷读（回写开启）---
-  const round1 = await withInstance({
-    ...opts,
-    extraEnv: { DSH_PERF_COLD_WRITE_BACK: 'true', DSH_PERF_MIN_EVENTS: '20000' },
-    beforeStart: async () => { await clearProjectionCache(opts.home) },
-  }, async ({ client }) => {
-    const first = await coldRead(client)
-    // 等回写的 setImmediate + put 完成（put 是异步落盘 + fsync）
-    const deadline = Date.now() + 30000
-    let stats = await client.stats()
-    while (Date.now() < deadline && stats.value.coldWriteBacks === 0 && stats.value.coldWriteBackFailed === 0) {
-      await new Promise((r) => setTimeout(r, 200))
-      stats = await client.stats()
-    }
-    return {
-      coldReadMs: first.ms,
-      projectionKeys: first.keys,
-      asOfSeq: first.asOfSeq,
-      coldWriteBacks: stats.value.coldWriteBacks,
-      coldWriteBackSkipped: stats.value.coldWriteBackSkipped,
-      coldWriteBackFailed: stats.value.coldWriteBackFailed,
-      coldWriteBackRecent: stats.value.coldWriteBackRecent,
-      patches: stats.value.patches,
-      cacheRowExists: hasCacheRow(opts.home, LONG_ID),
-    }
-  })
-
-  // --- 回合 2：重启进程，同一会话再读（回写开启，但此时应命中缓存）---
-  const round2 = await withInstance({
-    ...opts,
-    port: opts.port + 1,
-    extraEnv: { DSH_PERF_COLD_WRITE_BACK: 'true', DSH_PERF_MIN_EVENTS: '20000' },
-  }, async ({ client }) => {
-    const second = await coldRead(client)
-    const stats = await client.stats()
-    return {
-      warmReadMs: second.ms,
-      projectionKeys: second.keys,
-      asOfSeq: second.asOfSeq,
-      coldWriteBacks: stats.value.coldWriteBacks,
-      coldWriteBackSkipped: stats.value.coldWriteBackSkipped,
-    }
-  })
-
-  // --- 回合 3：对照组（回写关闭）---
-  const round3 = await withInstance({
-    ...opts,
-    port: opts.port + 2,
-    extraEnv: { DSH_PERF_COLD_WRITE_BACK: 'false', DSH_PERF_MIN_EVENTS: '20000' },
-    beforeStart: async () => { await clearProjectionCache(opts.home) },
-  }, async ({ client }) => {
-    const first = await coldRead(client)
-    const stats = await client.stats()
-    return {
-      coldReadMs: first.ms,
-      coldWriteBacks: stats.value.coldWriteBacks,
-      cacheRowExists: hasCacheRow(opts.home, LONG_ID),
-      patches: stats.value.patches,
-    }
-  })
-  const round4 = await withInstance({
-    ...opts,
-    port: opts.port + 3,
-    extraEnv: { DSH_PERF_COLD_WRITE_BACK: 'false', DSH_PERF_MIN_EVENTS: '20000' },
-  }, async ({ client }) => {
-    const second = await coldRead(client)
-    return { warmReadMs: second.ms }
-  })
-
-  return {
-    withWriteBack: {
-      coldReadMs: round1.coldReadMs,
-      restartReadMs: round2.warmReadMs,
-      speedup: round1.coldReadMs > 0 ? +(round1.coldReadMs / round2.warmReadMs).toFixed(1) : null,
-      cacheRowCreated: round1.cacheRowExists,
-      patches: round1.patches,
-      coldWriteBacks: round1.coldWriteBacks,
-      coldWriteBackRecent: round1.coldWriteBackRecent,
-      projectionKeys: round1.projectionKeys,
-      asOfSeq: round1.asOfSeq,
-    },
-    control: {
-      coldReadMs: round3.coldReadMs,
-      restartReadMs: round4.warmReadMs,
-      speedup: round3.coldReadMs > 0 ? +(round3.coldReadMs / round4.warmReadMs).toFixed(1) : null,
-      cacheRowCreated: round3.cacheRowExists,
-      patches: round3.patches,
-    },
   }
 }
 
@@ -575,6 +420,6 @@ export async function scenarioJ(opts) {
 
 export const SCENARIOS = {
   A: scenarioA, B: scenarioB, C: scenarioC, D: scenarioD,
-  E: scenarioE, F: scenarioF, G: scenarioG, H: scenarioH,
+  F: scenarioF, H: scenarioH,
   I: scenarioI, J: scenarioJ,
 }

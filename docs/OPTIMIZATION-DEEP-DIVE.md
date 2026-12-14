@@ -93,24 +93,18 @@
   `session/projections` 的响应、处理 25 个投影与多代模块装载，耦合面远大于收益。
 - 因此这项应作为上游 issue/PR，而不是插件补丁。
 
-### 1.5 上游/客户端落地方案
+### 1.5 上游/客户端落地方案（2.0 已移除未消费的插件服务端端点）
 
-保持现有 `turnOutline` projection 与 wire 不变（兼容旧客户端），新增两个
-增量接口。**服务端契约已在插件 API 落地**：
+历史上插件曾提供 `turnOutline.index` / `turnOutline.previews` 两个服务端端点；
+由于客户端 `useTurnPreviews` 仍待上游，2.0 已删除该实验性 API 与对应切片模块，
+只保留以下上游/客户端提案。**下面的数字是当时在 91k / 11,376 turn 冷观察下的
+设计验证结果，不代表当前插件暴露端点。**
 
-1. `turnOutline.index({ sessionId })` → `{ asOfSeq, turns: [{ turn, seq }] }`
-   （`lib/api.js` + `lib/turn-outline-slice.js`）。
-2. `turnOutline.previews({ sessionId, fromTurn, toTurn })` →
-   `{ asOfSeq, previews: [{ turn, prompt, response }] }`；服务端从
-   `sessionQuery.observeSession` 的已折好 `turnOutline` 值切片，不重新扫日志；
-   单次最多 `MAX_PREVIEW_TURNS = 500` 条。
-
-实测（91k / 11,376 turn，冷观察）：
-
-| 端点 | 返回字节 | 耗时 |
-|---|---:|---:|
-| `turnOutline.index` | 294,683 原始 / **57,242 deflate**（较 1.25 MB **−95.4%**） | 首次 1,218 ms（含冷投影读），缓存后约几十 ms |
-| `turnOutline.previews`（21 turn） | 4,533 | 26 ms（观察缓存命中） |
+1. 索引：`{ asOfSeq, turns: [{ turn, seq }] }`（原始 294,683 B / deflate
+   **57,242 B**，较 1.25 MB **−95.4%**；首次含冷投影读 1,218 ms，缓存后几十 ms）。
+2. 预览窗口：`{ asOfSeq, previews: [{ turn, prompt, response }] }`，服务端从
+   `sessionQuery.observeSession` 的已折好 `turnOutline` 值按可见窗口切片，不重新扫
+   日志；单次最多约 500 条（21 turn 约 4,533 B / 26 ms，观察缓存命中）。
 
 客户端（`dsh-client-ui-chat`，**仍待上游**）：
 

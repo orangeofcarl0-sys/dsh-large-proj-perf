@@ -13,10 +13,10 @@
 | `publishConfig.access` | `public` | 所有权威插件都显式声明，防误设私有 / 发布被拒 |
 | `type` | `module` | 与官方包一致（ESM） |
 | `main` / `exports` | `lib/index.js`；显式暴露 `./locale/*.json`、`./cordis.patch.yml`、`./package.json` | 宿主经 Node 解析读取 locale 与 patch 子路径 |
-| `files` | 白名单：`lib`、`scripts`、`docs`、`locale/*.json`、`icon.svg`、`cordis.patch.yml`、`README.md`、`CHANGELOG.md`、`LICENSE` | 避免发布测试与开发产物 |
+| `files` | 白名单：`lib`、`scripts`、`docs/*.md`、`docs/assets`、`locale/*.json`、`icon.svg`、`cordis.patch.yml`、`README.md`、`CHANGELOG.md`、`LICENSE` | 避免发布测试、开发产物与 `docs/runtime-report` 历史归档 |
 | `engines.node` | `>=22.15.0` | 依赖 `node:zlib` 的 zstd 接口 |
-| `engines.dsh` | 与支持的 dsh 区间一致 | dsh 0.2.1+ 的加载门禁只读此项 |
-| `peerDependencies` | dsh 范围与 `engines.dsh` 一致；`@deepseek-ai/cordis` 用 `~` 锁 minor | 0.2.0 及之前的门禁读 dsh 项；cordis 是宿主单例，官方包统一 `~4.1.0` |
+| `engines.dsh` | `>=0.3.0-alpha.1 <0.4.0-0` | dsh 0.2.1+ 的加载门禁只读此项；2.0 只支持 0.3 |
+| `peerDependencies` | dsh 范围与 `engines.dsh` 一致；`@deepseek-ai/cordis` 用 `^4.1.0` | 0.2.0 及之前的门禁读 dsh 项；cordis 是宿主单例 |
 | `dependencies` | 运行期真实 import 的第三方包（如 `schemastery`） | 漏声明会导致能力静默降级而非报错 |
 | `dsh.bundle.patch` | `./cordis.patch.yml` | dsh 加载插件的必需声明 |
 | `icon` + `locale/*.json` | 双语标题、描述、图标 | 插件管理器的展示元数据 |
@@ -44,8 +44,9 @@ grep '"version"' package.json
 ```
 
 打包内容应含：`LICENSE`、`README.md`、`CHANGELOG.md`、`cordis.patch.yml`、
-`icon.svg`、`locale/*.json`、`docs/**`、`package.json`、`lib/**`、`scripts/*.ps1`。
-**不应**出现 `tests/`、`tools/`、`*.log`、`*.tgz`、`node_modules/`。
+`icon.svg`、`locale/*.json`、`docs/*.md`、`docs/assets/*`、`package.json`、
+`lib/**`、`scripts/*.ps1`。
+**不应**出现 `tests/`、`tools/`、`docs/runtime-report/`、`*.log`、`*.tgz`、`node_modules/`。
 
 > `scripts/` 会被发布（用户需要 `start-dsh.ps1`）；**开发者专用脚本放 `tools/`**
 > （不在白名单内）。当前 `scripts/` 下只有 PowerShell 脚本，若将来放入 shell 脚本，

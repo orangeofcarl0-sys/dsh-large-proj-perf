@@ -3,29 +3,26 @@
 [![npm version](https://img.shields.io/npm/v/dsh-large-proj-perf.svg)](https://www.npmjs.com/package/dsh-large-proj-perf)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-large-proj-perf.svg?label=npm%20monthly)](https://www.npmjs.com/package/dsh-large-proj-perf)
 [![npm total downloads](https://img.shields.io/npm/d18m/dsh-large-proj-perf.svg?label=npm%20total)](https://www.npmjs.com/package/dsh-large-proj-perf)
-[![dsh](https://img.shields.io/badge/dsh-%3E%3D0.2.2--rc.1-green)]()
+[![dsh](https://img.shields.io/badge/dsh-%3E%3D0.3.0--alpha.1-green)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **⚠️ 最近发生重要更新**
+> **⚠️ 2.0 破坏性变更（开发中）**
 >
-> - **1.10.0（破坏性）**移除三项在 dsh 0.2.2 上恒不生效的能力，配置键从 22 个减到
->   17 个（`warmupEnabled` / `warmOnCreated` / `fastInitFor` / `preparedCacheTrim` /
->   `preparedCacheSize` 已删除），并修掉「改配置不生效」的晚绑定 bug。
-> - 支持范围 **dsh >= 0.2.2-rc.1 且 < 0.4.0**；0.3.0-alpha.1 已适配（fast fold
->   重挂 `sessionData.states.buildCell`，zero-copy fork / 冷读回写退役），
->   0.3.0-rc.1 复核通过（插件作用点源码与 alpha.1 逐字节一致），并新增
->   messageFeedback / titleInput 折叠加速；完整实测：240k 冷读 31.4 → 5.14 s、
->   91k Web 首行 8.81 → 3.88 s。
->   **dsh 测试版（alpha / beta / rc）的适配只通过插件预发布（`@next`）提供，
->   `latest` 只跟稳定版 dsh**。更旧或更新的 dsh 会被加载门禁跳过（日志
->   `skipping profile bundle`）。
-> - 性能里程碑：**1.8.0** 冷读 21.2 s → 3.0 s；**1.9.0** 稳态 RSS 1324 → 690 MB；
->   **1.12.0** 浏览器侧离屏行 containment，批量翻页阻塞 2 836 → 1 489 ms（约 −47%），
->   首次实测渲染链路。
-> - **1.16.0** 收敛测量文档并修诊断设施的结构债，无用户可见能力变化。
->
-> 从 1.4.0 或更早升级的用户，升级前请先读
-> [CHANGELOG 的重要版本速览](CHANGELOG.md#重要版本速览)。
+> - 只支持 **dsh 0.3**（`engines.dsh: >=0.3.0-alpha.1 <0.4.0-0`）；移除 0.2 专属
+>   能力与配置：零拷贝 fork、冷读回写、0.2 legacy 协议分支，以及分析用探针
+>   `debugAgentHandles`。配置键从 24 个减到 19 个。
+> - 三个投影 fast fold（`turnOutline` / `messageFeedback` / `titleInput`）合并为
+>   单个 `buildCell` 分发器；`backfillOnBoot` 迁移到 0.3 的
+>   `sessionData.states.entries`；配置接入 0.3 `SettingsForms`（导出 `Config`
+>   schema + volatile 字段）。
+> - 修复客户端在 `config.get` 慢/失败或 streams 不可用时的崩溃；修复
+>   `memory-budget` dispose 后遗留自有属性遮蔽原型的问题。
+> - dsh 0.3.0-rc.1 完整实测：240k 冷读 **31.4 → 5.14 s**、91k Web 首行
+>   **8.81 → 3.88 s**、批量翻页阻塞 **1,589 → 705 ms**。
+> - 历史 1.x 版本与 dsh 0.2.2 记录见
+>   [CHANGELOG 的重要版本速览](CHANGELOG.md#重要版本速览)。按发布规则，本轮
+>   变更先记在 `[Unreleased]`，发布时定为 **2.0.0**（dsh 测试期用 `2.0.0-dev.N`
+>   + `--tag next`）。
 
 DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长会话，降低打开时的
 延迟与内存占用。
@@ -41,15 +38,14 @@ DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长
 
 *图为 dsh 0.3.0-rc.1 完整实测（2026-12-14，[MEASUREMENTS §2.4.10](docs/MEASUREMENTS.md#2410-dsh-030-rc1-完整实测)）：240k 冷读 31.4 → 5.14 s、91k 冷读 5.48 → 3.33 s、Web 首行 8.81 → 3.88 s、三个 fold 772 → 27 / 682 → 12 / 296 → 10 ms、批量翻页阻塞 1 589 → 705 ms、缓存预算 653.6 → 539.2 / 310.3 MiB。0.2.2-rc.5 的旧基线（冷读 21.2 → 3.0 s、首行 5.03 → 3.63 s）保留在 MEASUREMENTS §1–§2.4.7。*
 
-- **turnOutline 折叠加速**（默认开）：0.2.2 冷读 **21.2 s → 3.0 s**；0.3.0-rc.1 完整复测 240k 冷读 **31.4 → 5.14 s（−84%）**，91k / 11,376 turn 的 fold 组件 **772 → 27 ms（−97%，输出逐字节相等）**。
-- **messageFeedback 折叠加速**（默认开，仅 dsh 0.3）：把 `targets.includes()` + 每事件数组复制换成 Set + 一次 push；组件级 fold **682 → 12 ms（−98%）**。与 turnOutline / titleInput 一起把 91k 冷读 **5.48 → 3.33 s**、Web 首行 **8.81 → 3.88 s（−56%）**。
-- **titleInput 清洗加速**（默认开，仅 dsh 0.3）：第一条 eligible 消息之后不再拼接全文、不再跑 5 组正则，逐 block 找第一个非空白字符；组件级 **296 → 10 ms（−97%，状态逐字节相等）**。
+- **turnOutline 折叠加速**（默认开）：0.3.0-rc.1 完整复测 240k 冷读 **31.4 → 5.14 s（−84%）**，91k / 11,376 turn 的 fold 组件 **772 → 27 ms（−97%，输出逐字节相等）**。
+- **messageFeedback 折叠加速**（默认开）：把 `targets.includes()` + 每事件数组复制换成 Set + 一次 push；组件级 fold **682 → 12 ms（−98%）**。与 turnOutline / titleInput 一起把 91k 冷读 **5.48 → 3.33 s**、Web 首行 **8.81 → 3.88 s（−56%）**。
+- **titleInput 清洗加速**（默认开）：第一条 eligible 消息之后不再拼接全文、不再跑 5 组正则，逐 block 找第一个非空白字符；组件级 **296 → 10 ms（−97%，状态逐字节相等）**。
 - **事件缓存字节预算**（默认开，512 MiB）：5 个 91k 会话 passive read，无预算 5 条 653.6 MiB → 512 MiB 4 条 539.2 MiB（−17.5%）/ 256 MiB 2 条 310.3 MiB（−52.5%，GC 后 Host 堆）；按内容估算，真实会话的条目数随消息分布变化。
-- **离屏行 containment**（默认开）：批量翻页阻塞（同 1,000 行）**1 589 → 705 ms（−56%，0.3.0-rc.1 复测）**；最长任务无稳定改善，0.2.2 历史基线为 2 836 → 1 489 ms。
-- **分片 materialize**（默认开）：落盘 2 帧 → 6 帧，消除超大会话的 `RangeError`。
-- **零拷贝 fork**（默认开）：0.2.2 直测 **−16% ~ −21%**；Web UI 走 `agents.create({seed})`，不经过该补丁，`stats.forks = 0`。dsh 0.3 起 fork 迁到 `SessionData`，该补丁 **retired**（上游数据层复用冻结前缀）。
+- **离屏行 containment**（默认开）：批量翻页阻塞（同 1,000 行）**1,589 → 705 ms（−56%，0.3.0-rc.1 复测）**；最长任务无稳定改善。
+- **分片 materialize**（默认开）：落盘多帧，消除超大会话的 `RangeError`。
 - **渲染耗时诊断**（默认关）：五段归因、`ws.send` 拆写队列与 deflate、LoAF 脚本归属；只采集，不改变渲染行为。
-- **历史窗口预算 / 冷读回写 / 冷会话补行**（默认关）：按需收紧页字节；0.2.2 回写无耗时收益，0.3 起上游自动 checkpoint 写回，插件回写 **retired**；补行在启动 15 s 后批量写。
+- **历史窗口预算 / 冷会话补行**（默认关）：按需收紧页字节；补行通过 0.3 `sessionData.states.entries` 折叠磁盘冷日志并写缓存行，启动 15 s 后批量执行。
 - **V8 heap 上限告警**：启动时检查，过低时提示 `--max-old-space-size`。
 
 数字来源与测量边界见 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)（时间/空间）与
@@ -67,13 +63,13 @@ DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长
 
 ### 三条必须知道的限制
 
-**① `stats.patches` 显示 `active` 不等于在真实链路上被调用。**
+**① `stats.patches` 显示 `active` 不等于本轮被调用。**
 
-零拷贝 fork 挂在 `SessionStore.prototype.fork` 上，而 dsh 0.2.2 的服务端
-`session/fork` RPC 改走 `agents.create({seed})`，**不再调用该方法**——实测 Web UI
-分支会话后 `stats.forks = 0`。补丁本身有效（用 `debugApi` 的 `debug.fork` 直测），
-但在 UI 链路上是死代码。dsh 0.3 起 `SessionStore.fork` 已不存在，补丁状态为
-`retired`，不再安装。
+`active` 只表示补丁已安装并通过了特征校验/等价探针，不代表一定命中；晚注册的
+`titleInput` 在首次冷读 `buildCell` 前会保持 `inactive`，首次探针通过后转
+`active`。判断某能力是否真的在起作用请看 `stats` 里的命中计数（如
+`memoryBudgetTrimmed`、`backfilled`、`render.pages`）；`debugApi` 端点默认关闭，
+需要时再开。
 
 **② 插件日志在默认配置下不可见。**
 
@@ -86,12 +82,11 @@ Web 打开会话会把它 promote 成 live Agent。实测关闭标签页后强�
 0.6–3.2 MiB，4 个 91k 会话的 Host 堆仍有 689 MiB——缓存条目被淘汰了，但 live
 Session 自己仍持有事件树。缓存预算只对 passive read（会话列表/预览/RPC 读）的
 缓存条目生效；live Session 的驱逐需要上游接口，插件不能安全介入。完整的
-所有权/不变量分析与 dispose/detach/trim 动态对照见
-[docs/LIVE-SESSION-ANALYSIS.md](docs/LIVE-SESSION-ANALYSIS.md)。
+所有权/不变量分析见 [docs/LIVE-SESSION-ANALYSIS.md](docs/LIVE-SESSION-ANALYSIS.md)。
 
 ## 安装
 
-要求 Node **≥ 22.15.0**（需要 `node:zlib` 的 zstd 接口）与 **dsh ≥ 0.2.2-rc.1**。
+要求 Node **≥ 22.15.0**（需要 `node:zlib` 的 zstd 接口）与 **dsh ≥ 0.3.0-alpha.1（< 0.4.0）**。
 
 ```sh
 # 从 npm 安装（推荐）
@@ -135,40 +130,39 @@ node --max-old-space-size=8192 <dsh 入口> web
 
 ## 配置
 
-可经 dsh 的 Settings 卡片、`config.set` API 或 settings 持久化修改。数值项带下限
-钳制（非法值被收敛到下限），NaN / Infinity 直接拒绝。
+可经 dsh 0.3 的 Settings 卡片（插件导出 `Config` schema，全部字段 volatile）、
+`config.set` API 或 profile 持久化修改。数值项带下限钳制（非法值被收敛到下限），
+NaN / Infinity 直接拒绝。
 
 | 键 | 默认 | 单位 | 说明 |
 |---|---|---|---|
 | `fastTurnOutline` | `true` | — | `turnOutline` 的 O(n²) → O(n) |
-| `fastMessageFeedback` | `true` | — | `messageFeedback` 的 O(n²) → O(n)（仅 dsh 0.3） |
-| `fastTitleInput` | `true` | — | `titleInput` 全文清洗的 fast path（仅 dsh 0.3） |
+| `fastMessageFeedback` | `true` | — | `messageFeedback` 的 O(n²) → O(n) |
+| `fastTitleInput` | `true` | — | `titleInput` 全文清洗的 fast path |
 | `memoryBudgetBytes` | `536870912` | 字节 | 事件缓存总预算（512 MiB，按内容估算）；`0` 关闭 |
-| `clientContainment` | `true` | — | 长转录离屏行 `content-visibility`（批量翻页阻塞约 −47%） |
+| `clientContainment` | `true` | — | 长转录离屏行 `content-visibility`（批量翻页阻塞 1,589 → 705 ms） |
 | `heapWarnBytes` | `6442450944` | 字节 | heap 上限告警阈值（6 GiB） |
-| `zeroCopyFork` | `true` | — | 零拷贝 fork（0.2.x；0.3 起 retired） |
-| `slowForkWarnMs` | `100` | ms | fork 耗时超过此值打告警 |
-| `chunkedMaterialize` | `true` | — | 分片落盘 |
+| `chunkedMaterialize` | `true` | — | 分片落盘（dsh 0.3 协议） |
 | `materializeChunkEvents` | `50000` | 事件 | 每帧事件数（下限 1000） |
-| `minEvents` | `20000` | 事件 | 低于此事件数的会话不做额外处理 |
-| `chunkSize` | `5000` | 事件 | 分片遍历每片的事件数（下限 1） |
+| `chunkSize` | `5000` | 事件 | 补行折叠每片的事件数（下限 1） |
 | `chunkYieldMs` | `0` | ms | 让出方式：0 = `setImmediate`，>0 = `setTimeout` |
 | `keepRecent` | `50` | 条 | 内存保留的最近统计记录数 |
 | `renderTiming` | `false` | — | 渲染诊断：服务端分页/投影计时 + 浏览器首行/长任务 |
 | `maxInitialMessages` | `0` | 条 | 首屏消息上限（同时压 `turnWindow.minMessages`）；`0` 不限制 |
 | `maxPageBytes` | `0` | 字节 | 单页估算字节上限；`0` 不限制 |
-| `coldWriteBack` | `false` | — | 冷读后回写投影缓存行（无耗时收益） |
-| `backfillOnBoot` | `false` | — | 启动后补写磁盘冷会话的投影缓存行 |
+| `backfillOnBoot` | `false` | — | 启动后补写磁盘冷会话的投影缓存行（0.3 sessionData.states） |
 | `backfillMaxSessions` | `8` | 个 | 补行扫描会话数上限 |
 | `backfillMinBytes` | `1048576` | 字节 | 补行的最小文件大小（1 MiB） |
 | `backfillMaxBytes` | `33554432` | 字节 | 补行的最大文件大小（32 MiB） |
-| `debugApi` | `false` | — | 暴露 `debug.fork` / `debug.sessions` / `debug.heap` / `debug.projectionCache`（仅用于测量） |
-| `debugAgentHandles` | `false` | — | 分析专用：捕获 `AgentHandle` 并暴露 `__dshPerfProbe`；默认关，勿在生产打开 |
+| `debugApi` | `false` | — | 暴露 `debug.sessions` / `debug.heap` / `debug.projectionCache`（仅用于测量） |
 
-**哪些键运行期改得动**：`fastTurnOutline` / `fastMessageFeedback` / `fastTitleInput` / `chunkedMaterialize` / `zeroCopyFork` /
-`maxInitialMessages` / `maxPageBytes` / `renderTiming` / `memoryBudgetBytes` /
-`heapWarnBytes` / `debugAgentHandles` 只在**安装时**读一次，改了要重启（或用启动期环境变量，见下）；
-`clientContainment` 由浏览器在启动时取一次。其余键在下次使用时重读。
+**哪些键运行期改得动**：以下键只在**安装时**读一次，改了要重启（或用启动期环境
+变量，见下）：`fastTurnOutline` / `fastMessageFeedback` / `fastTitleInput` /
+`chunkedMaterialize` / `memoryBudgetBytes` / `renderTiming` /
+`maxInitialMessages` / `maxPageBytes` / `heapWarnBytes`；
+`clientContainment` 由浏览器在页面启动时取一次，改完刷新页面。其余键在下次使用时重读。
+`config.set` 会为这些键返回 `restartRequired` / `reloadRequired`，并在
+`settingsPersistence` 中报告 profile 持久化是否成功（失败时带 `reason`，不再静默）。
 
 启动期还可用环境变量覆盖任意配置键（仅用于离线测量）：键名是大写蛇形加
 `DSH_PERF_` 前缀，例如 `DSH_PERF_CHUNKED_MATERIALIZE=false`。
@@ -184,12 +178,11 @@ node --max-old-space-size=8192 <dsh 入口> web
 |---|---|
 | `stats.get` | 版本探针、各补丁状态与命中计数 |
 | `stats.reset` | 清零计数（保留 `patches` 与 `dshVersion`） |
-| `config.get` / `config.set` | 读取/修改运行时开关，`set` 同时写 settings 持久化 |
-| `debug.fork` | 仅当 `debugApi=true` 时存在：直接调用 `SessionStore.prototype.fork` |
+| `config.get` / `config.set` | 读取/修改运行时开关；`set` 返回 `restartRequired` / `reloadRequired` / `settingsPersistence`，并尝试通过 dsh 0.3 `settings.update(entryId, patch)` 持久化 |
 | `debug.sessions` | 仅当 `debugApi=true` 时存在：只读列出 live agents/sessions、observation cache、coldLogMemo |
 | `debug.heap` | 仅当 `debugApi=true` 时存在：只读返回 `process.memoryUsage()` 与 v8 heap 统计 |
 | `debug.projectionCache` | 仅当 `debugApi=true` 时存在：只读汇总投影缓存行的 rows/bytes（测量用） |
-| `perf.report` | 仅当 `renderTiming=true` 时存在：浏览器回传首行/稳定/长任务样本 |
+| `perf.report` | 仅当计时点已安装时存在：浏览器回传首行/稳定/长任务样本 |
 
 ```sh
 curl -X POST http://127.0.0.1:3080/dsh-large-proj-perf/api/stats.get
@@ -199,7 +192,7 @@ curl -X POST http://127.0.0.1:3080/dsh-large-proj-perf/api/config.set \
   -H 'Content-Type: application/json' -d '{"backfillOnBoot":true}'
 ```
 
-请求体是扁平对象（如 `{"minEvents":20000,"chunkSize":5000}`），**不是**
+请求体是扁平对象（如 `{"chunkSize":5000,"backfillOnBoot":true}`），**不是**
 `{"key":...,"value":...}`——后者会被静默忽略：接口仍返回 200 和当前配置，
 但一个键都没改。
 
@@ -208,11 +201,10 @@ curl -X POST http://127.0.0.1:3080/dsh-large-proj-perf/api/config.set \
 ```jsonc
 {
   "dshVersion": "0.3.0-rc.1",
-  "patches": { "zeroCopyFork": "retired", "fastTurnOutline": "active", ... },
-  "forks": 0, "zeroCopy": 0, "fallbacks": 0, "forkRecent": [],
+  "patches": { "fastTurnOutline": "active", "fastMessageFeedback": "active", "fastTitleInput": "active", ... },
   "memoryBudget": { "budgetBytes": 536870912, "cachedEntries": 0, "cachedEvents": 0, "estimatedBytes": 0, "memoEntries": 0, "memoBytes": 0 }, // 关闭时恒为 null
   "memoryBudgetTrimmed": 0, "memoryBudgetFreedBytes": 0, "memoryBudgetOverBudget": 0,
-  "coldWriteBacks": 0, "backfilled": 0, "backfillSkipped": 0,
+  "backfilled": 0, "backfillSkipped": 0,
   "render": {
     "snapshotCount": 0, "snapshotMs": 0, "snapshotMaxMs": 0, "lastUnits": 0,
     "pages": [], "sends": [], "jumps": 0,
@@ -239,9 +231,8 @@ heartbeatMaxLagMs, streams, timeline}`；`jumps` 是服务端识别出的回合�
 
 | 想知道 | 看 |
 |---|---|
-| 零拷贝 fork 有没有被调用 | `zeroCopy`（长期 0 = 没被调用） |
 | 内存预算有没有在淘汰 | `memoryBudgetTrimmed`（>0 说明生效） |
-| 冷读回写 / 补行有没有跑 | `coldWriteBacks` / `backfilled` |
+| 补行有没有跑 | `backfilled` / `backfillSkipped` |
 | 有没有发生回合跳转 | `render.jumps` / `render.pages` 里的 `kind:'jump'` |
 
 ### 常见问题
@@ -259,18 +250,21 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 无法在安装目录里跑兼容性检查——升级插件是唯一正解。
 
 **日志出现 `skipping profile bundle`**
-插件被 dsh 的版本门禁拦下了。从 dsh 0.2.1 起，门禁读插件 `package.json` 的
-`engines.dsh`；本插件声明 `>=0.2.2-rc.1 <0.4.0-0`。dsh 超出该范围时，要么升级插件，
+插件被 dsh 的版本门禁拦下了。门禁读插件 `package.json` 的 `engines.dsh`；本插件
+声明 `>=0.3.0-alpha.1 <0.4.0-0`。dsh 超出该范围时，要么升级插件，
 要么用 `dsh plugin allow-version <pkg>@<ver> --profile web` 做精确版本豁免（有风险）。
 
 **API 请求 404 或连不上**
 端口可能不是 3080。看 `dsh web` 启动日志里打印的 URL，或 `dsh web --help` 确认。
 
 **改完配置没反应**
-三种情况：`fastTurnOutline` / `fastMessageFeedback` / `fastTitleInput` / `chunkedMaterialize` / `zeroCopyFork` /
-`maxInitialMessages` / `maxPageBytes` 只在安装时读一次，改了要重启；
-`clientContainment` 由浏览器在页面启动时取一次，改完刷新页面；`backfillOnBoot`
-相关的补行任务在启动 15 秒后才跑；其余开关通过 `config.set` 修改后即时生效。
+`config.set` 会返回 `restartRequired` / `reloadRequired`：`fastTurnOutline` /
+`fastMessageFeedback` / `fastTitleInput` / `chunkedMaterialize` / `memoryBudgetBytes` /
+`renderTiming` / `maxInitialMessages` / `maxPageBytes` / `heapWarnBytes` 只在安装时
+读一次，改了要重启；`clientContainment` 由浏览器在页面启动时取一次，改完刷新页面；
+`backfillOnBoot` 相关的补行任务在启动 15 秒后才跑；其余开关即时生效。
+`settingsPersistence.persisted === false` 表示 profile 持久化没有成功，`reason` 给出
+原因（例如 settings 服务不可用或找不到本插件 entry）。
 
 **没有任何 `[dsh-perf]` 日志且 `stats.get` 也连不上**
 插件没被加载。检查 `dsh --profile web --dump-config` 里是否有 `large-proj-perf`
@@ -281,12 +275,9 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 - **这是被动优化**，削减不了正在使用的 live 事件树（每会话数百 MB 是物理成本）。
   建议配合 [dsh-fresh-start](https://github.com/orangeofcarl0-sys/dsh-fresh-start)
   主动控制会话规模。
-- **零拷贝 fork 在 dsh 0.2.2 的 UI fork 链路上不生效**（原因见上）；dsh 0.3 起
-  `SessionStore.fork` 不存在，补丁状态为 `retired`。
-- **验证过 dsh 0.2.2-rc.1→rc.5、0.3.0-alpha.1 与 0.3.0-rc.1**。`engines.dsh` 声明为
-  `>=0.2.2-rc.1 <0.4.0-0`——更旧的 dsh 上插件能力已基本为零（v1.10.0 移除三项依赖
-  旧结构的能力后，0.1.x 只剩分片 materialize），因此直接由门禁拒绝，而不是让用户
-  装上一个近乎空转的插件。0.4.x 上会被同样拒绝，届时需要新版本插件。
+- **2.0 只支持 dsh 0.3**：验证过 `0.3.0-alpha.1` 与 `0.3.0-rc.1`，`engines.dsh`
+  声明为 `>=0.3.0-alpha.1 <0.4.0-0`。0.2.x / 0.4.x 会被门禁拒绝；1.x 版本继续
+  服务 dsh 0.2.2（见历史 CHANGELOG）。
 - **打开一个会话的字节大头取决于会话类型**：长会话（30 000 turn）是投影主导——
   实测 74 KB 消息 + **6.76 MB 投影**（`turnOutline` 装着全部 turn）；重会话
   （300 turn / 620 次工具调用）反过来，**1.73 MB 消息 + 68 KB 投影**。两种都不是
@@ -296,8 +287,6 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
   `content-visibility` 减轻离屏行的布局代价，不能减少挂载数量；向上翻页会持续
   累积 DOM 与堆（实测 600 行区间约 73 KiB/行）。**回合跳转是最极端的路径**：一次
   跳到早期 turn 会挂载上千行（实测 +1 375 行、主线程阻塞 1.7 秒）。
-- **`retired` 补丁状态当前无使用者**：v1.10.0 移除了唯一会设置它的能力。保留该状态
-  是因为它是「上游吸收能力后补丁主动让位」的唯一表达。
 
 ## 开发
 
@@ -305,13 +294,14 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 # 前置：把全局 dsh 的嵌套依赖 junction 到仓库（仓库本身不含 node_modules）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\link-deps.ps1
 
-# 全套 13 个套件（断言总数以运行器末行输出为准，不要手写）
+# 全套套件（通过/跳过/失败与断言总数以运行器末行输出为准，不要手写）
 npm test
 ```
 
 测试分三层：`verify_compat` 对真实安装的 dsh 源码做特征断言并实算版本门禁；
-`e2e_real_components` 用真实实现类（原型链驱动）验证补丁装上后的行为；其余套件
-覆盖逻辑与边界。
+`e2e_dsh030` 用真实 0.3 组件（SessionDataService / SessionProjectionRegistry /
+jsonl 后端）验证补丁装上后的行为；其余套件覆盖逻辑与边界。运行器把 `SKIP` 单独
+统计，不会把跳过的套件算作 PASS。
 
 **版本号只在发布时决定**：开发轮次的变更先记入 `CHANGELOG.md` 的 `[Unreleased]`，
 不逐次改 `package.json`。选号规则与发布清单见
@@ -333,7 +323,7 @@ node tools/runtime-probe/run.mjs --home <隔离 home> --agents <agents home> \
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 维护者 | 问题分类、各能力的探测与实现、装配契约、如何新增能力 |
 | [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) | 维护者 | 时间/空间两维度的实测数据、测量边界、已移除能力的记录 |
 | [docs/RENDER-ANALYSIS.md](docs/RENDER-ANALYSIS.md) | 维护者 | 浏览器渲染链路：静态机制、真实浏览器实测、瓶颈排序与上游建议 |
-| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | 维护者 | 版本矩阵、0.2.2 / 0.3 的破坏性变更、插件清单规范 |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | 维护者 | dsh 0.3 作用点、版本语义与插件清单规范 |
 | [docs/HARNESS-COMPARISON.md](docs/HARNESS-COMPARISON.md) | 参考 | 其他 coding agent harness 怎么处理长会话 |
 | [docs/PUBLISHING.md](docs/PUBLISHING.md) | 发布者 | 发布流程与约定 |
 | [CHANGELOG.md](CHANGELOG.md) | — | 版本变更记录 |

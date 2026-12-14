@@ -2,7 +2,8 @@
 //
 // 与 mem-open 的区别：不追求 5 会话/峰值，而是固定同一个会话，把
 // "cache 条目 / live Session / live Agent / 关页后 / 驱逐后" 拆成可对照的状态。
-// 需要 dsh 侧打开 debugApi + debugAgentHandles（后者只在隔离 profile 用）。
+// 需要 dsh 侧打开 debugApi；2.0 已移除 debugAgentHandles 分析探针，非 control
+// 动作会返回 probe-unavailable。
 //
 //   node tools/runtime-probe/mem-live.mjs \
 //     --home F:/dsh-rt/<stamp>/home --agents ... \
@@ -439,15 +440,22 @@ try {
   states.push(await capture('after-close'))
 
   // ---- 4. action ----
+  // 2.0 已删除分析专用探针（agent-debug.js / __dshPerfProbe）；只有 control
+  // （只读状态采集）仍可用，破坏性动作需显式注入外部探针。
   let actionResult = null
   if (action === 'control') {
     actionResult = { action, skipped: true }
-  } else if (action === 'dispose') {
-    actionResult = await inspector.eval(`globalThis.__dshPerfProbe.dispose(${JSON.stringify(sessionId)}, ${JSON.stringify({ clearCache })})`)
-  } else if (action === 'detach') {
-    actionResult = await inspector.eval(`globalThis.__dshPerfProbe.detach(${JSON.stringify(sessionId)})`)
-  } else if (action === 'trim') {
-    actionResult = await inspector.eval(`globalThis.__dshPerfProbe.trim(${JSON.stringify(sessionId)}, ${JSON.stringify({ keepEvents, clearDerived: true, clearCache })})`)
+  } else {
+    const probeAvailable = await inspector.eval('typeof globalThis.__dshPerfProbe === "object"')
+    if (probeAvailable !== true) {
+      actionResult = { action, error: 'probe-unavailable', message: 'analysis probe removed in 2.0; only --action control is supported' }
+    } else if (action === 'dispose') {
+      actionResult = await inspector.eval(`globalThis.__dshPerfProbe.dispose(${JSON.stringify(sessionId)}, ${JSON.stringify({ clearCache })})`)
+    } else if (action === 'detach') {
+      actionResult = await inspector.eval(`globalThis.__dshPerfProbe.detach(${JSON.stringify(sessionId)})`)
+    } else if (action === 'trim') {
+      actionResult = await inspector.eval(`globalThis.__dshPerfProbe.trim(${JSON.stringify(sessionId)}, ${JSON.stringify({ keepEvents, clearDerived: true, clearCache })})`)
+    }
   }
   await sleep(1500)
   states.push(await capture('after-action'))

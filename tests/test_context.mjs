@@ -19,16 +19,18 @@ const check = (label, cond, extra = '') => {
 
 const { createDeps, createRuntime } = await import('../lib/context.js')
 const { installApi } = await import('../lib/api.js')
+const { createStats } = await import('../lib/stats.js')
+const { DEFAULT_CONFIG } = await import('../lib/config.js')
 
 // ---- deps 是冻结的只读包 ----
 {
   const stub = { a: 1 }
   const deps = createDeps({
     ctx: stub, config: {}, stats: {}, log: () => {}, logErr: () => {},
-    disposers: [], safeGet: () => void 0, sessionEventsOf: () => void 0,
+    disposers: [], safeGet: () => void 0,
     sessionLogOffset: (v) => v, cacheIdentityOf: () => ({}),
     yieldLoop: () => Promise.resolve(), setConfigValue: () => {},
-    setPatchStatus: () => {}, recordFork: () => {},
+    setPatchStatus: () => {},
   })
   check('deps: frozen', Object.isFrozen(deps))
   check('deps: exposes documented fields',
@@ -54,7 +56,7 @@ const { installApi } = await import('../lib/api.js')
 // 之后才 set。正确实现下 config.set 仍能触发补跑。
 {
   const config = { backfillOnBoot: false, debugApi: false }
-  const stats = { forks: 0, zeroCopy: 0, fallbacks: 0, forkRecent: [], backfilled: 0, backfillSkipped: 0, backfill: [], coldWriteBacks: 0, coldWriteBackSkipped: 0, coldWriteBackFailed: 0, coldWriteBackRecent: [], memoryBudgetTrimmed: 0, memoryBudgetFreedBytes: 0, memoryBudgetOverBudget: 0 }
+  const stats = { backfilled: 0, backfillSkipped: 0, backfill: [], memoryBudgetTrimmed: 0, memoryBudgetFreedBytes: 0, memoryBudgetOverBudget: 0 }
   const disposers = []
   const logs = []
 
@@ -72,12 +74,12 @@ const { installApi } = await import('../lib/api.js')
     ctx, config, stats,
     log: (m) => logs.push(m), logErr: (m) => logs.push('ERR ' + m),
     disposers, safeGet: (c, n) => c.get?.(n),
-    sessionEventsOf: () => [], sessionLogOffset: (v) => v,
+    sessionLogOffset: (v) => v,
     cacheIdentityOf: () => ({}),
     yieldLoop: () => Promise.resolve(),
     // 复刻真实实现：只认 DEFAULT_CONFIG 里存在的键
     setConfigValue: (k, v) => { if (k in config) config[k] = v },
-    setPatchStatus: () => {}, recordFork: () => {},
+    setPatchStatus: () => {},
   })
   const runtime = createRuntime()
 
@@ -129,6 +131,73 @@ const { installApi } = await import('../lib/api.js')
   await handler(req2, res)
   await new Promise((r) => setTimeout(r, 20))
   check('late binding: no scan before timer fired', scanCalls === 0, `scanCalls=${scanCalls}`)
+}
+
+// ---- config.set 元数据：restartRequired / reloadRequired / settingsPersistence ----
+{
+  const config = { ...DEFAULT_CONFIG, backfillOnBoot: false }
+  const stats = createStats()
+  const logs = []
+  const disposers = []
+  let handler = null
+  let persistedPatch = null
+  const webServer = { register({ handler: h }) { handler = h; return () => {} } }
+  const ctx = {
+    get: (name) => (name === 'webServer' ? webServer : undefined),
+    on: () => () => {},
+    logger: { info() {}, error() {}, warn() {} },
+  }
+  const deps = createDeps({
+    ctx, config, stats,
+    log: (m) => logs.push(m), logErr: (m) => logs.push('ERR ' + m),
+    disposers, safeGet: (c, n) => c.get?.(n),
+    sessionLogOffset: (v) => v, cacheIdentityOf: () => ({}),
+    yieldLoop: () => Promise.resolve(),
+    setConfigValue: (k, v) => { if (k in config && typeof v === typeof config[k]) config[k] = v },
+    setPatchStatus: () => {},
+    settingsBridge: {
+      async persist(patch) { persistedPatch = patch; return { persisted: true, ns: 'large-proj-perf' } },
+    },
+  })
+  const runtime = createRuntime()
+  installApi(deps, runtime)
+
+  const request = async (method, body) => {
+    let status = 0
+    let raw = ''
+    const req = {
+      headers: { host: '127.0.0.1:3080' },
+      method: 'POST',
+      url: `/dsh-large-proj-perf/api/${method}`,
+      setEncoding() {},
+      on(event, cb) {
+        if (event === 'data') cb(JSON.stringify(body))
+        if (event === 'end') setTimeout(cb, 0)
+      },
+    }
+    const res = { writeHead(s) { status = s }, end(b) { raw = b } }
+    await handler(req, res)
+    return { status, body: JSON.parse(raw) }
+  }
+
+  const setRes = await request('config.set', {
+    renderTiming: true, clientContainment: false, backfillOnBoot: true,
+  })
+  check('config.set: 200 and applied', setRes.status === 200 && config.renderTiming === true && config.clientContainment === false)
+  check('config.set: restartRequired lists install-time key',
+    JSON.stringify(setRes.body.restartRequired) === '["renderTiming"]', JSON.stringify(setRes.body.restartRequired))
+  check('config.set: reloadRequired lists browser-startup key',
+    JSON.stringify(setRes.body.reloadRequired) === '["clientContainment"]', JSON.stringify(setRes.body.reloadRequired))
+  check('config.set: settings persistence reported', setRes.body.settingsPersistence?.persisted === true
+    && persistedPatch?.renderTiming === true && persistedPatch?.backfillOnBoot === true)
+
+  // 运行期改 renderTiming 未安装计时点：perf.report 必须仍 404
+  const disabled = await request('perf.report', { samples: [{ kind: 'open' }] })
+  check('perf.report: 404 until timing points installed', disabled.status === 404, `status=${disabled.status}`)
+  stats.patches.renderTiming = 'active'
+  const enabled = await request('perf.report', { samples: [{ kind: 'open' }, { bad: true }] })
+  check('perf.report: accepts samples when installed', enabled.status === 200
+    && enabled.body.value?.accepted === 1 && stats.render.dropped === 1, JSON.stringify(enabled.body))
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAIL`)

@@ -233,6 +233,100 @@ check('bytes-per-event is a sane estimate (300-500)', BYTES_PER_EVENT >= 300 && 
   check('memo: trim counted', stats.memoryBudgetTrimmed === 1, String(stats.memoryBudgetTrimmed))
 }
 
+// ---- 原型方法 restore：dispose 后不得留下自有属性遮蔽原型 ----
+{
+  const cache = new Map()
+  const proto = {
+    store(sessionId, entry) { cache.delete(sessionId); cache.set(sessionId, entry); return 'stored' },
+    evictPastCapacity() { return 'evicted' },
+  }
+  const reader = Object.create(proto)
+  reader.cache = cache
+  reader.cacheCapacity = 5
+  const ctx = { get: (name) => name === 'sessionQuery' ? { _observations: reader } : undefined }
+  const status = {}
+  const stats = { memoryBudgetTrimmed: 0, memoryBudgetFreedBytes: 0, memoryBudgetOverBudget: 0 }
+  const disposers = []
+  installMemoryBudget({
+    ctx, config: { memoryBudgetBytes: 1024 * 1048576 }, stats, disposers,
+    safeGet: (c, n) => c.get?.(n), log: () => {}, logErr: () => {},
+    setPatchStatus: (n, s) => { status[n] = s },
+  })
+  check('prototype wrap: active', status.memoryBudget === 'active', JSON.stringify(status))
+  check('prototype wrap: installed as own properties', Object.hasOwn(reader, 'store') && Object.hasOwn(reader, 'evictPastCapacity'))
+  for (const d of disposers.splice(0)) d()
+  check('prototype wrap: dispose removes own store', !Object.hasOwn(reader, 'store') && reader.store === proto.store)
+  check('prototype wrap: dispose removes own evictPastCapacity', !Object.hasOwn(reader, 'evictPastCapacity') && reader.evictPastCapacity === proto.evictPastCapacity)
+}
+
+// ---- dispose 后不再裁剪（memo / observation）----
+{
+  const memo = new Map()
+  const proto = {
+    async decodeStoredLog(id, events) {
+      this.coldLogMemo.delete(id)
+      this.coldLogMemo.set(id, { events })
+      return { id }
+    },
+  }
+  const originalDecode = proto.decodeStoredLog
+  const persistence = Object.create(proto)
+  persistence.coldLogMemo = memo
+  const reader = { cache: new Map(), store() {}, evictPastCapacity() {} }
+  const stats = { memoryBudgetTrimmed: 0, memoryBudgetFreedBytes: 0, memoryBudgetOverBudget: 0 }
+  const disposers = []
+  const status = {}
+  const ctx = {
+    get: (name) => {
+      if (name === 'sessionQuery') return { _observations: reader }
+      if (name === 'sessionPersistence') return persistence
+      return undefined
+    },
+  }
+  installMemoryBudget({
+    ctx, config: { memoryBudgetBytes: 50 * 1048576 }, stats, disposers,
+    safeGet: (c, n) => c.get?.(n), log: () => {}, logErr: () => {},
+    setPatchStatus: (n, s) => { status[n] = s },
+  })
+  check('memo dispose: installed', status.memoryBudget === 'active')
+  check('memo dispose: decodeStoredLog wrapped', persistence.decodeStoredLog !== originalDecode)
+  for (const d of disposers.splice(0)) d()
+  check('memo dispose: proto method restored', persistence.decodeStoredLog === originalDecode)
+  const before = stats.memoryBudgetTrimmed
+  await persistence.decodeStoredLog('a', new Array(100000).fill(null))
+  await persistence.decodeStoredLog('b', new Array(100000).fill(null))
+  check('memo dispose: no trimming after dispose', stats.memoryBudgetTrimmed === before && memo.size === 2, `trimmed=${stats.memoryBudgetTrimmed} size=${memo.size}`)
+}
+
+// ---- 目标解耦：sessionQuery 缺失时 memo 预算仍然安装 ----
+{
+  const memo = new Map()
+  const proto = {
+    async decodeStoredLog(id, events) {
+      this.coldLogMemo.delete(id)
+      this.coldLogMemo.set(id, { events })
+      return { id }
+    },
+  }
+  const persistence = Object.create(proto)
+  persistence.coldLogMemo = memo
+  const stats = { memoryBudgetTrimmed: 0, memoryBudgetFreedBytes: 0, memoryBudgetOverBudget: 0 }
+  const ctx = {
+    get: (name) => name === 'sessionPersistence' ? persistence : undefined,
+  }
+  const status = {}
+  installMemoryBudget({
+    ctx, config: { memoryBudgetBytes: 50 * 1048576 }, stats, disposers: [],
+    safeGet: (c, n) => c.get?.(n), log: () => {}, logErr: () => {},
+    setPatchStatus: (n, s) => { status[n] = s },
+  })
+  check('decoupled: memo-only install is active', status.memoryBudget === 'active', JSON.stringify(status))
+  await persistence.decodeStoredLog('a', new Array(100000).fill(null))
+  await persistence.decodeStoredLog('b', new Array(100000).fill(null))
+  check('decoupled: memo trimmed with observation missing', memo.size === 1 && stats.memoryBudgetTrimmed === 1,
+    `size=${memo.size} trimmed=${stats.memoryBudgetTrimmed}`)
+}
+
 // ---- stats 载荷形状与唯一复位清单（v1.16.0）----
 {
   const { createStats } = await import('../lib/stats.js')
@@ -240,7 +334,7 @@ check('bytes-per-event is a sane estimate (300-500)', BYTES_PER_EVENT >= 300 && 
   check('stats: memoryBudget present but null when off', stats.memoryBudget === null)
   check('stats: reset is not enumerable', Object.keys(stats).includes('reset') === false)
   check('stats: JSON shape still carries memoryBudget:null', JSON.stringify(stats).includes('"memoryBudget":null'))
-  stats.forks = 2
+  stats.backfilled = 2
   stats.render.pages.push({ kind: 'x' })
   stats.render.sends.push({ bytes: 1 })
   stats.memoryBudget = {
@@ -248,12 +342,12 @@ check('bytes-per-event is a sane estimate (300-500)', BYTES_PER_EVENT >= 300 && 
     estimatedBytes: 9, memoEntries: 2, memoBytes: 5,
   }
   stats.patches.renderTiming = 'active'
-  stats.dshVersion = '0.2.2-rc.1'
+  stats.dshVersion = '0.3.0-rc.1'
   stats.reset()
   check('stats: reset clears counters and arrays',
-    stats.forks === 0 && stats.render.pages.length === 0 && stats.render.sends.length === 0)
+    stats.backfilled === 0 && stats.render.pages.length === 0 && stats.render.sends.length === 0)
   check('stats: reset keeps installation state',
-    stats.patches.renderTiming === 'active' && stats.dshVersion === '0.2.2-rc.1')
+    stats.patches.renderTiming === 'active' && stats.dshVersion === '0.3.0-rc.1')
   check('stats: reset keeps budget and clears usage',
     stats.memoryBudget.budgetBytes === 1024
       && stats.memoryBudget.cachedEntries === 0 && stats.memoryBudget.cachedEvents === 0

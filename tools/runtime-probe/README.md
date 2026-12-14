@@ -10,12 +10,12 @@
 `npm test` 的 e2e 用真实实现类（原型链驱动）验证「补丁装上后的行为」，但它
 不验证「真实 dsh 进程里谁会调用这个补丁点」。两者的差距是实质性的：
 
-- 零拷贝补丁挂在 `SessionStore.prototype.fork` 上，而 dsh 0.2.2 的
-  `session/fork` RPC 已经**不调用**该方法；
-- 冷会话的投影 cell 在 `session/created` 的同步广播里就被上游建满了，
-  插件的监听器只会看到 `alreadyHot`（warmup 已于 1.10.0 移除）。
+- 插件作用点是上游私有结构（`sessionData.states.buildCell`、`sessionQuery` 缓存、
+  `sessionController` 分页入口等），mock 单元测试无法证明真实进程里的装配顺序、
+  SettingsForms entry id 与 `stats.patches` 状态；
+- 冷读、缓存预算、materialize 帧数等数字必须在完整 dsh 进程与隔离 home 上测。
 
-这两条都只有起真实进程才能发现。
+这些只有起真实进程才能验证。
 
 ## 一次性准备
 
@@ -72,25 +72,27 @@ node tools/runtime-probe/run.mjs \
 > 传 300 页 / 239 800 事件 / 83.4 MB，随后客户端可能 OOM 重载。测到
 > `rows > 20 000` 就停，不要继续加码（RENDER-ANALYSIS §8）。
 
-## 十个场景
+## 场景（2.0 清理后保留 8 个）
 
 | 场景 | 驱动 | 回答什么问题 |
 |---|---|---|
 | A | `stats.get` + 启动日志 | 补丁真实状态是什么？日志可见吗？ |
 | B | 清空投影缓存后冷读 | 不预热时打开大会话要多久、卡多久、吃多少内存？ |
 | C | `session/rename`（触发 resume → 冷读） | resume 冷读要多久？之后的投影热读多快？ |
-| D | `session/fork` RPC | UI 的「分支会话」会调用零拷贝补丁吗？ |
-| E | `debug.fork` + 同进程开关切换 | 补丁本身值多少（原生 vs 零拷贝）？ |
+| D | `session/fork` RPC | UI 的分支会话数据层 fork 是否走当前路径？ |
 | F | 两次独立进程 + 环境变量定值 | 分片 materialize 的帧数/字节/耗时差异？ |
-| G | 清缓存 → 冷读 → 重启 → 再读 | 冷读回写的跨进程收益（负结果） |
 | H | `session/events` 的 500 条窗口 + `session/projections` | 长会话（投影主导）的字节构成与截断效果 |
 | I | 重会话的首屏/翻页 + 各会话投影求和 | 消息主导型会话的页字节（1.7 MB/页）与 control 基线量级 |
 | J | 连续 `beforeSeq` 回翻 | 服务端是否把 `loadThrough` 的连续分页聚合成一次 jump |
 
+> 2.0 已删除零拷贝 fork、冷读回写与 `debug.fork`，对应旧场景 E/G 一并移除；
+> 已移除分析探针，`mem-live` 的 `dispose/detach/trim` 动作现在会返回
+> `probe-unavailable`（只读 `control` 仍可用）。
+>
 > **只有服务端**。浏览器侧的分段计时、回合跳转窗口与滚动跳变由
 > `lib/client.js` 采集（`renderTiming=true`），通过 `window.__dshPerf` 驱动，
 > 见 `docs/RENDER-ANALYSIS.md` §6/§8/§9——本工具不驱动浏览器。
-> I/J 在 `report.md` 里由通用兜底段输出（A–H 有定制表格）。
+> I/J 在 `report.md` 里由通用兜底段输出。
 
 ## 素材生成
 
@@ -169,14 +171,13 @@ node --max-old-space-size=8192 tools/runtime-probe/analyze-heap.mjs \
   --target session:session-mem-probe-91k-1
 ```
 
-- `mem-live` 需要 `DSH_PERF_DEBUG_API=true` + `DSH_PERF_DEBUG_AGENT_HANDLES=true`
-  （脚本自动注入）。后者只在隔离 profile 打开；它会包装 `agents.resume/create`
-  捕获 AgentHandle，暴露 `__dshPerfProbe.dispose/detach/trim`。
-- `dispose`/`detach`/`trim` 都是**破坏性**操作：只在一次性进程、idle 会话上跑。
+- `mem-live` 需要 `DSH_PERF_DEBUG_API=true`（脚本自动注入）。2.0 已移除
+  `debugAgentHandles` 分析探针；只有 `--action control` 的只读状态采集可用，
+  `dispose`/`detach`/`trim` 会显式返回 `probe-unavailable`。
+- 旧分析快照的 retainer path 可能经过 `__dshPerfProbe.handles`（探针强引用），
+  这是历史分析工件；Agent 同时被 `AgentRegistry.store` 持有。
 - `debug.sessions` 只读计数/长度，不调用 `snapshotEvents()`；`debug.heap` 只读
   v8 统计。两者都受 `debugApi` 门禁。
-- 快照里的 retainer path 可能经过 `__dshPerfProbe.handles`（探针强引用），这是
-  分析工件；Agent 同时被 `AgentRegistry.store` 持有。
 - 快照会强制 GC 并临时分配大量内存：不要用它前后的 heap 数字做结论，快照只用于
   retained size/共享关系。
 
@@ -248,7 +249,7 @@ node tools/runtime-probe/bench-encode.mjs \
 
 | 来源 | 能给什么 | 不能给什么 |
 |---|---|---|
-| `stats.get` | 补丁状态、fork 计数与逐次耗时、回写计数、`stats.render` | 冷折叠耗时、materialize 帧数与耗时、堆用量 |
+| `stats.get` | 补丁状态、`memoryBudget` / `backfill` 计数、`stats.render` | 冷折叠耗时、materialize 帧数与耗时、堆用量 |
 | `stats.patches` | 补丁是否装上 | **是否被真实链路调用** |
 | 外部墙钟 | RPC 端到端 | 纯折叠成本（含序列化/网络） |
 | pinger | 事件循环阻塞的**代理**指标 | 真实峰值（受采样间隔限制） |
@@ -259,8 +260,9 @@ node tools/runtime-probe/bench-encode.mjs \
 
 - `session/list` 的参数名是 `_request` 而不是 `request`（descriptor 用了定义名）；
   传错会得到 `args fields do not match the descriptor`。
-- `chunkedMaterialize` / `renderTiming` / `memoryBudgetBytes` 只在 install 时读一次配置，
-  运行期 `config.set` 改不动 → 用 `DSH_PERF_*` 环境变量在启动时定值。
+- `chunkedMaterialize` / `renderTiming` / `memoryBudgetBytes` / fast fold 开关只在
+  install 时读一次配置，运行期 `config.set` 改不动（返回 `restartRequired`）→ 用
+  `DSH_PERF_*` 环境变量在启动时定值或重启。
 - 合成会话的事件类型必须来自 `KNOWN_SESSION_EVENT_TYPES`，`request/header` 不能带
   空的 `tools` / `adapterDefaults`，`tool/call` 必须先在同一个 header 里声明工具
   生命周期。`make-session.mjs` 已按这些约束构造（纯文本 turn，无工具调用）。

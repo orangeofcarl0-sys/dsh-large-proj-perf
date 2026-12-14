@@ -120,15 +120,6 @@ function renderMarkdown(r) {
     lines.push(row(['子会话字节', String(d.result.childFileBytes)]))
     lines.push('')
   }
-  const e = r.scenarios.E
-  if (e?.ok === true) {
-    lines.push('## E debug.fork 同进程 A/B', '', row(['模式', 'n', 'min', 'median', 'max', 'forks', 'zeroCopy', 'fallbacks']), row(['---', '---', '---', '---', '---', '---', '---', '---']))
-    for (const [label, v] of Object.entries(e.result.runs)) {
-      lines.push(row([label, String(v.n), `${v.min} ms`, `${v.median} ms`, `${v.max} ms`, String(v.pluginForks), String(v.pluginZeroCopy), String(v.pluginFallbacks)]))
-    }
-    lines.push('', row(['record.path 序列', e.result.runs.zeroCopy.recordPaths.join(' / ')]))
-    lines.push('')
-  }
   const f = r.scenarios.F
   if (f?.ok === true) {
     lines.push('## F 分片落盘', '', row(['chunkedMaterialize', '帧数', '字节', 'fork+encode', 'pinger P99']), row(['---', '---', '---', '---', '---']))
@@ -136,19 +127,6 @@ function renderMarkdown(r) {
       lines.push(row([label, String(v.fileFrames), String(v.fileBytes), `${v.forkAndMaterializeMs} ms`, `${v.pinger.p99} ms`]))
     }
     lines.push('')
-  }
-  const g = r.scenarios.G
-  if (g?.ok === true) {
-    const w = g.result.withWriteBack
-    const c = g.result.control
-    lines.push('## G 冷读回写（跨进程验证）', '')
-    lines.push(row(['', '首次冷读', '重启后再读', '加速比', '缓存行已创建', 'coldWriteBacks']), row(['---', '---', '---', '---', '---', '---']))
-    lines.push(row(['**开启**', `${w.coldReadMs} ms`, `${w.restartReadMs} ms`, `**${w.speedup}×**`, String(w.cacheRowCreated), String(w.coldWriteBacks)]))
-    lines.push(row(['对照（关闭）', `${c.coldReadMs} ms`, `${c.restartReadMs} ms`, `${c.speedup}×`, String(c.cacheRowCreated), '—']))
-    lines.push('', `投影 key 数 ${w.projectionKeys}，asOfSeq ${w.asOfSeq}`, '')
-    if (w.coldWriteBackRecent?.length > 0) {
-      lines.push('回写记录：', '', '```', JSON.stringify(w.coldWriteBackRecent, null, 2), '```', '')
-    }
   }
   const h = r.scenarios.H
   if (h?.ok === true) {
@@ -168,7 +146,7 @@ function renderMarkdown(r) {
     }
   }
   // 兜底：A–H 之外的场景（I/J 以及以后新增的）不能静默消失。
-  const handled = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
+  const handled = new Set(['A', 'B', 'C', 'D', 'F', 'H'])
   for (const [name, value] of Object.entries(r.scenarios)) {
     if (handled.has(name) || value?.ok !== true) continue
     lines.push(`## ${name}`, '', '```json', JSON.stringify(value.result, null, 2), '```', '')

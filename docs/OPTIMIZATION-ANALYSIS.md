@@ -119,7 +119,7 @@ JSON 解析和首屏挂载。
 | `memoryBudget` | active | 5 → 4 / 2 条，510.1 / 255.1 MiB | 只治缓存，不治 live 树 | 插件（已够） | — |
 | `clientContainment` | active | 批量翻页阻塞同 1,000 行 1,589 → 705 ms（§2.4.10） | 已复核；最长任务无稳定改善 | 插件 | 低 |
 | `chunkedMaterialize` | active | 2 → 3 帧，字节 +1.9% | 无提速，只有 RangeError 安全 | 插件 | — |
-| `zeroCopyFork` / `coldWriteBack` | retired | — | 0.3 上游已吸收 | — | — |
+| `zeroCopyFork` / `coldWriteBack` | 已移除（2.0） | — | 0.3 上游已吸收；2.0 删除 0.2 专属能力 | — | — |
 | `backfill` / `historyBudget` / `renderTiming` | 默认关 | 单测通过 | 0.3 上没有收益证据 | 插件 | 保持关 |
 | live 会话驱逐/窗口化 | 无安全公开路径 | — | 需上游 refcount/API | 上游 | 高 |
 

@@ -20,6 +20,41 @@
 
 （下次发布的变更）
 
+### 2.0 破坏性清理与修复（dsh 0.3-only）
+
+- **破坏性**：支持范围收紧为 `engines.dsh: >=0.3.0-alpha.1 <0.4.0-0`（`KNOWN_DSH_VERSIONS`
+  只保留 0.3.0-alpha.1 / 0.3.0-rc.1）；发布时定为 MAJOR（dsh 测试期用 `2.0.0-dev.N`
+  + `--tag next`）。0.2.2 的历史适配记录保留在下方 1.x 条目。
+- **移除** 0.2 专属/退役能力与协议分支：零拷贝 fork（`lib/patches/zero-copy-fork.js`）、
+  冷读回写（`lib/cold-writeback.js`）、`chunked-materialize` 的 legacy 签名、fast fold
+  的 0.2 registry 安装路径，以及配置键 `zeroCopyFork` / `slowForkWarnMs` /
+  `coldWriteBack` / `minEvents` / `debugAgentHandles`；stats 删除 `forks` /
+  `zeroCopy` / `fallbacks` / `forkRecent` / `coldWriteBack*` 与 `retired` 状态。
+- **移除** 分析用破坏性探针 `lib/agent-debug.js`（`debugAgentHandles`）与未消费的
+  `turnOutline.index` / `turnOutline.previews` API 及 `lib/turn-outline-slice.js`。
+- **修复** `lib/client.js`：统一 `streams.current.frames` 形状并守卫 `closeOpen`；
+  配置确认前不创建诊断设施；`config.get` 加超时与 `stopped` 守卫（pagehide/stop 后
+  迟到响应不再安装）；配置失败/超时清理幂等标志。
+- **修复** `lib/backfill.js`：迁移到 dsh 0.3 的 `sessionData.states.entries`（旧
+  `sessionProjections.registrations` 在 0.3 已不存在），支持 `schedule(delayMs)`；
+  测试去掉 2×16.5 s 硬等待并覆盖 0.3 fixture。
+- **修复** `lib/memory-budget.js`：`store` / `evictPastCapacity` 统一走 `wrapMethod`，
+  dispose 后删除自有属性不遮蔽原型；observation cache 与 `coldLogMemo` 目标解耦。
+- **结构**：三个 fast fold 合并为单一 `buildCell` 分发器（`lib/fast-folds.js`），
+  等价探针按 def 缓存，失败只禁用对应 key；异步安装增加 dispose 守卫。
+- **配置**：导出静态 schemastery `Config`（字段全部 `.volatile()`），接入 dsh 0.3
+  `SettingsForms`（`settings.describe()` 定位 profile entry ns + `settings.update()`）；
+  `config.set` 返回 `restartRequired` / `reloadRequired` / `settingsPersistence`，
+  `perf.report` 仅在计时点已安装时可用。
+- **修复** 文档/元数据：locale 与 package description 同步当前 0.3 实测；
+  `ARCHITECTURE` / `COMPATIBILITY` / `PUBLISHING` 改为 0.3-only；删除重复的
+  `## [Unreleased]`；`docs/runtime-report/**` 不再随 npm 包发布；`verify_docs`
+  增加 locale/API 表/模块表/Unreleased/peer 一致性检查。
+- **测试**：删除 `smoke_fork` / `test_cold_writeback` / `test_agent_debug` /
+  `test_turn_outline_slice` / `bench_fork2` / `bench_cold_read`；新增
+  `test_fast_folds`、`test_settings_bridge`、`e2e_dsh030`（真实 0.3 组件）；运行器
+  区分 PASS/FAIL/SKIP（SKIP 不计作 PASS）。
+
 ### 0.3.0-rc.1 完整实测与主图重绘（2026-12-14）
 
 - 在隔离 home `F:/dsh-rt/full-030-rc1` 用当前工作树打包件 vs 无插件 profile
@@ -222,8 +257,6 @@
 
 未列入的版本是兼容性跟随（dsh 小版本升级）或文档/元数据修补，无需额外动作。
 纯文档修补不标重要——例如 **1.10.1 不标**，它只修文档事实错误，行为零变化。
-
-## [Unreleased]
 
 <a id="v1-16-2"></a>
 ## [1.16.2] — 2026-11-19

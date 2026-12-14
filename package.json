@@ -1,13 +1,13 @@
 {
   "name": "dsh-large-proj-perf",
   "version": "1.17.0-dev.1",
-  "description": "DSH 大会话性能插件：turnOutline 折叠加速（冷读 21.2s → 3.0s）+ 事件缓存字节预算（内容感知；18 MB 会话 RSS 1324 → 690 MB）+ 离屏行 containment（批量翻页阻塞约 −47%）+ 分片 materialize + 零拷贝 fork + 渲染耗时诊断",
+  "description": "DSH 0.3 大会话性能插件：turnOutline / messageFeedback / titleInput 投影 fast fold + 事件缓存字节预算 + 离屏行 containment + 分片 materialize + 冷会话补行 + 渲染耗时诊断；0.3.0-rc.1 实测 240k 冷读 31.4→5.14 s、91k Web 首行 8.81→3.88 s",
   "type": "module",
   "main": "lib/index.js",
   "icon": "./icon.svg",
   "engines": {
     "node": ">=22.15.0",
-    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+    "dsh": ">=0.3.0-alpha.1 <0.4.0-0"
   },
   "publishConfig": {
     "access": "public"
@@ -35,7 +35,8 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "docs"
+    "docs/*.md",
+    "docs/assets"
   ],
   "license": "MIT",
   "repository": {
@@ -50,18 +51,18 @@
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
-    "fork",
     "projection",
     "performance",
-    "materialize"
+    "materialize",
+    "backfill"
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-session": ">=0.2.2-rc.1 <0.4.0-0"
+    "@deepseek-ai/dsh": ">=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/dsh-session": ">=0.3.0-alpha.1 <0.4.0-0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

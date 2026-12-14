@@ -7,7 +7,7 @@
 //
 // 只读仓库文件，不需要 dsh 安装。
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -180,6 +180,74 @@ check('docs: backticked repository paths exist', deadRefs === 0, `${deadRefs} de
 // ---- 5. 渲染文档的体量上限（1.16 起 ≤300 行）----
 const renderLines = readFileSync(join(root, 'docs/RENDER-ANALYSIS.md'), 'utf8').split('\n').length - 1
 check('docs: RENDER-ANALYSIS stays under 300 lines', renderLines <= 300, `${renderLines} lines`)
+
+// ---- 5b. 元数据与 API / 模块表防漂移 ----
+{
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  // locale：两份文件结构对齐、描述非空且同步到当前 0.3 能力
+  const zh = JSON.parse(readFileSync(join(root, 'locale/zh.json'), 'utf8'))
+  const en = JSON.parse(readFileSync(join(root, 'locale/en.json'), 'utf8'))
+  check('metadata: locale zh/en have matching meta keys',
+    JSON.stringify(Object.keys(zh.meta ?? {}).sort()) === JSON.stringify(Object.keys(en.meta ?? {}).sort()))
+  check('metadata: locale descriptions are non-empty and mention fast fold',
+    typeof zh.meta?.description === 'string' && zh.meta.description.length > 20
+    && typeof en.meta?.description === 'string' && en.meta.description.length > 20
+    && /fast fold/i.test(zh.meta.description) && /fast fold/i.test(en.meta.description))
+  check('metadata: locale/package description drop retired zero-copy wording',
+    !/zero-copy|零拷贝/i.test(zh.meta.description)
+    && !/zero-copy|零拷贝/i.test(en.meta.description)
+    && !/zero-copy|零拷贝/i.test(String(pkg.description ?? ''))
+    && !/zero-copy|零拷贝/i.test(pkg.keywords?.join(' ') ?? ''))
+
+  // README HTTP API 表覆盖 lib/api.js 的全部 method 分支
+  const apiSrc = readFileSync(join(root, 'lib/api.js'), 'utf8')
+  const apiMethods = [...apiSrc.matchAll(/method === '([^']+)'/g)].map((m) => m[1])
+  const apiSection = (() => {
+    const start = /^### HTTP API/m.exec(readme)
+    if (start === null) return ''
+    const rest = readme.slice(start.index + start[0].length)
+    const end = /^### /m.exec(rest)
+    return end === null ? rest : rest.slice(0, end.index)
+  })()
+  const missingApi = [...new Set(apiMethods)].filter((method) => !apiSection.includes('`' + method + '`'))
+  check('docs: README HTTP API table covers every api.js method', missingApi.length === 0, missingApi.join(','))
+  check('docs: README API table has no removed endpoints',
+    !apiSection.includes('debug.fork') && !apiSection.includes('turnOutline.index') && !apiSection.includes('turnOutline.previews'))
+  check('docs: API method set is non-empty (parser sanity)', apiMethods.length >= 8, `${apiMethods.length} methods`)
+
+  // ARCHITECTURE 代码结构覆盖实际 lib 模块
+  const arch = readFileSync(join(root, 'docs/ARCHITECTURE.md'), 'utf8')
+  const libFiles = [
+    ...readdirSync(join(root, 'lib')).filter((f) => f.endsWith('.js')).map((f) => 'lib/' + f),
+    'lib/patches/chunked-materialize.js',
+  ]
+  const missingModules = libFiles.filter((f) => !arch.includes(f))
+  check('docs: ARCHITECTURE module map covers every lib module', missingModules.length === 0, missingModules.join(','))
+  check('docs: ARCHITECTURE no longer points at removed modules',
+    !arch.includes('zero-copy-fork.js') && !arch.includes('cold-writeback.js')
+    && !arch.includes('agent-debug.js') && !arch.includes('turn-outline-slice.js'))
+  const peerCordis = pkg.peerDependencies?.['@deepseek-ai/cordis']
+  check('docs: ARCHITECTURE/PUBLISHING cordis peer matches package.json',
+    typeof peerCordis === 'string'
+    && arch.includes(peerCordis)
+    && readFileSync(join(root, 'docs/PUBLISHING.md'), 'utf8').includes(peerCordis),
+    `package=${peerCordis}`)
+
+  // CHANGELOG：恰好一个 Unreleased，且位于第一个版本条目前
+  const changelogText = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
+  const unreleasedLines = changelogText.split('\n').map((line, i) => [line, i]).filter(([line]) => /^## \[Unreleased\]/.test(line))
+  const firstVersionIndex = changelogText.split('\n').findIndex((line) => /^## \[\d/.test(line))
+  check('docs: CHANGELOG has exactly one Unreleased section', unreleasedLines.length === 1, String(unreleasedLines.length))
+  check('docs: Unreleased precedes the first version heading',
+    unreleasedLines.length === 1 && unreleasedLines[0][1] < firstVersionIndex)
+
+  // 已删除文档的遗留引用（仅检查文档与 lib，CHANGELOG 允许历史引用）
+  const staleRefs = []
+  for (const file of [...DOCS.filter((d) => d !== 'CHANGELOG.md'), ...libFiles]) {
+    if (readFileSync(join(root, file), 'utf8').includes('RUNTIME-ANALYSIS.md')) staleRefs.push(file)
+  }
+  check('docs: no live references to removed RUNTIME-ANALYSIS.md', staleRefs.length === 0, staleRefs.join(','))
+}
 
 // ---- 6. 版本号：package.json ↔ CHANGELOG 首条，且严格递减 ----
 // 规则见 docs/VERSIONING.md：版本在发布时决定，CHANGELOG 第一条就是当前发布。

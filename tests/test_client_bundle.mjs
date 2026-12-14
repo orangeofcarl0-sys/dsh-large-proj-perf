@@ -70,7 +70,7 @@ function makeElement(tag) {
   return el
 }
 
-function createHarness({ config }) {
+function createHarness({ config, fetch: customFetch }) {
   const state = {
     styleEl: null,
     flows: [],
@@ -155,6 +155,7 @@ function createHarness({ config }) {
     clearTimeout,
     fetch: async (url, init) => {
       state.fetchCalls.push({ url, body: String(init?.body ?? '') })
+      if (typeof customFetch === 'function') return customFetch(url, init, state)
       return { ok: true, json: async () => ({ ok: true, value: config }) }
     },
     console,
@@ -186,10 +187,12 @@ function createHarness({ config }) {
       listenerCount() { return [...socketListeners.values()].reduce((n, set) => n + set.size, 0) },
     }
     const remote = {
-      streams: { socket },
+      streams: options.noStreams === true ? null : { socket },
       $stream(options) { return { original: true, options } },
     }
-    return { remote, socket, originalStream: remote.$stream }
+    const originalStream = remote.$stream
+    if (options.omitStream === true) delete remote.$stream
+    return { remote, socket, originalStream }
   }
 
   const primitives = {
@@ -293,12 +296,11 @@ function createHarness({ config }) {
 
   check('off+containment: style stays injected', h.state.styleEl !== null && h.state.styleEl.parentNode !== null)
   check('off+containment: dense attribute applied', flow.getAttribute('data-dsh-perf-dense') !== null)
-  // 两个 observer 的 observe 选项不同：containment 只看 childList/subtree，
-  // 窗口还要监听 data-chat-history 的属性变化。
+  // 配置确认 renderTiming=false 后诊断设施从未创建；containment 的 observer 仍连接。
   const containmentObserver = h.state.observers.find((observer) => observer.options?.attributes !== true)
   const windowObserver = h.state.observers.find((observer) => observer.options?.attributes === true)
   check('off+containment: containment observer stays connected', containmentObserver?.disconnected === false)
-  check('off+containment: window observer disconnected', windowObserver?.disconnected === true)
+  check('off+containment: no window observer created for timing off', windowObserver === undefined)
   check('off+containment: window listeners still removed', h.windowListenerCount() === 0, String(h.windowListenerCount()))
 }
 
@@ -402,6 +404,113 @@ function createHarness({ config }) {
   check('pagehide: socket.send restored', h.socket.send === h.originalSend)
   check('pagehide: __dshPerf removed', h.windowObject.__dshPerf === undefined)
   check('pagehide: listeners all removed', h.windowListenerCount() === 0, String(h.windowListenerCount()))
+}
+
+// ---- 8. 配置挂起：在 config.get 返回前不创建诊断设施 ----
+{
+  let resolveConfig = null
+  const h = createHarness({
+    config: { renderTiming: false, clientContainment: true },
+    fetch: (url) => {
+      if (url.endsWith('config.get')) {
+        return new Promise((resolve) => {
+          resolveConfig = () => resolve({ ok: true, json: async () => ({ ok: true, value: { renderTiming: false, clientContainment: true } }) })
+        })
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) })
+    },
+  })
+  h.attach(h.makeRemote())
+  const flow = makeElement('div')
+  flow.setAttribute('data-slot', 'conversation.chat.flow')
+  for (let i = 0; i < 120; i++) {
+    const row = makeElement('div')
+    row.setAttribute('data-chat-flow-key', 'k' + i)
+    flow.appendChild(row)
+  }
+  h.state.flows.push(flow)
+  h.apply()
+  await settle()
+
+  check('pending config: no mutation observers created', h.state.observers.length === 0, String(h.state.observers.length))
+  check('pending config: no performance observers created', h.state.perfObservers.length === 0, String(h.state.perfObservers.length))
+  check('pending config: no containment before config', h.state.styleEl === null && flow.getAttribute('data-dsh-perf-dense') === null)
+  check('pending config: no __dshPerf exposed', h.windowObject.__dshPerf === undefined)
+  check('pending config: $stream untouched', h.remote.$stream === h.originalStream)
+
+  resolveConfig()
+  await settle()
+  check('config resolved: containment installed after confirmation', h.state.styleEl !== null && flow.getAttribute('data-dsh-perf-dense') !== null)
+  check('config resolved: still no timing observers', h.state.observers.length === 1 && h.state.perfObservers.length === 0)
+  h.dispatchWindow('pagehide')
+}
+
+// ---- 9. 配置解析前 pagehide：迟到的响应不得安装任何东西 ----
+{
+  let resolveConfig = null
+  const h = createHarness({
+    config: { renderTiming: true, clientContainment: true },
+    fetch: (url) => {
+      if (url.endsWith('config.get')) {
+        return new Promise((resolve) => {
+          resolveConfig = () => resolve({ ok: true, json: async () => ({ ok: true, value: { renderTiming: true, clientContainment: true } }) })
+        })
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) })
+    },
+  })
+  h.attach(h.makeRemote())
+  h.apply()
+  await settle()
+  h.dispatchWindow('pagehide')
+  resolveConfig()
+  await settle()
+  check('late config after pagehide: no observers', h.state.observers.length === 0 && h.state.perfObservers.length === 0)
+  check('late config after pagehide: no globals', h.windowObject.__dshPerf === undefined && h.windowObject.__dshPerfClient === false)
+  check('late config after pagehide: $stream untouched', h.remote.$stream === h.originalStream)
+  check('late config after pagehide: no containment', h.state.styleEl === null)
+}
+
+// ---- 10. 配置请求失败：清理并释放幂等标志 ----
+{
+  const h = createHarness({
+    config: { renderTiming: true },
+    fetch: () => Promise.reject(new Error('network down')),
+  })
+  h.attach(h.makeRemote())
+  h.apply()
+  await settle()
+  check('config failure: no observers/roots', h.state.observers.length === 0 && h.state.perfObservers.length === 0 && h.state.roots.length === 0)
+  check('config failure: globals cleaned', h.windowObject.__dshPerf === undefined && h.windowObject.__dshPerfEmit === undefined)
+  check('config failure: idempotency flag reset', h.windowObject.__dshPerfClient === false)
+  check('config failure: window listeners removed', h.windowListenerCount() === 0)
+}
+
+// ---- 11. renderTiming 开启但 streams 不可用：flush/closeOpen 不得抛错 ----
+{
+  const h = createHarness({ config: { renderTiming: true, clientContainment: false } })
+  const flow = makeElement('div')
+  flow.setAttribute('data-slot', 'conversation.chat.flow')
+  for (let i = 0; i < 10; i++) {
+    const row = makeElement('div')
+    row.setAttribute('data-chat-flow-key', 'k' + i)
+    flow.appendChild(row)
+  }
+  h.state.flows.push(flow)
+  h.attach(h.makeRemote({ omitStream: true }))
+  h.apply()
+  await settle()
+  check('streams unavailable: __dshPerf exposed', h.windowObject.__dshPerf !== undefined)
+  const state = h.windowObject.__dshPerf.state()
+  check('streams unavailable: state reports reason', state.streamsAvailable === false && typeof state.streamsReason === 'string')
+  let threw = null
+  try { h.windowObject.__dshPerf.flush() } catch (error) { threw = error }
+  check('streams unavailable: flush does not throw', threw === null, String(threw?.message ?? ''))
+  const samples = h.windowObject.__dshPerf.state().samples
+  const flushSample = samples.find((sample) => sample.kind === 'flush')
+  check('streams unavailable: sample records null frames', flushSample !== undefined && flushSample.frameArrivalMs === null && flushSample.wsFrames === null,
+    JSON.stringify(flushSample ?? null))
+  h.windowObject.__dshPerf.stop()
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAIL`)

@@ -109,7 +109,6 @@ export function makeClient({ origin, token }) {
     statsReset: () => pluginApi('stats.reset'),
     configGet: () => pluginApi('config.get'),
     configSet: (patch) => pluginApi('config.set', patch),
-    debugFork: (sessionId) => pluginApi('debug.fork', { sessionId }),
     // 让出 N ms
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   }

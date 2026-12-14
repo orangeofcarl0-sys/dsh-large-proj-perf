@@ -22,20 +22,18 @@ const ORDER = [
   'test_context.mjs',
   'test_patch_target.mjs',
   'test_client_bundle.mjs',
-  'smoke_fork.mjs',
-  'test_cold_writeback.mjs',
+  'test_settings_bridge.mjs',
   'test_fast_turn_outline.mjs',
   'test_fast_message_feedback.mjs',
   'test_fast_title_input.mjs',
-  'test_turn_outline_slice.mjs',
+  'test_fast_folds.mjs',
   'test_event_bytes.mjs',
   'test_memory_budget.mjs',
-  'test_agent_debug.mjs',
   'test_heap_analyzer.mjs',
   'test_render_timing.mjs',
   'test_backfill.mjs',
   'test_chunked_materialize.mjs',
-  'e2e_real_components.mjs',
+  'e2e_dsh030.mjs',
 ]
 
 const present = new Set(readdirSync(here).filter((f) => f.endsWith('.mjs')))
@@ -54,6 +52,7 @@ if (unknown.length > 0) {
 }
 
 let failed = 0
+let skipped = 0
 let assertions = 0
 const results = []
 for (const suite of suites) {
@@ -68,24 +67,30 @@ for (const suite of suites) {
   const out = r.stdout ?? ''
   if (out !== '') process.stdout.write(out)
   let suiteAssertions = 0
+  let suiteSkipped = false
   for (const line of out.split('\n')) {
+    if (line.startsWith('SKIP ')) suiteSkipped = true
     if (line.startsWith('PASS ') || line.startsWith('FAIL ')) suiteAssertions += 1
   }
   assertions += suiteAssertions
   const ms = Date.now() - started
-  const ok = r.status === 0
-  if (!ok) failed += 1
-  results.push({ suite, ok, ms, status: r.status, signal: r.signal, assertions: suiteAssertions })
+  const status = r.status !== 0 ? 'fail' : suiteSkipped ? 'skip' : 'pass'
+  if (status === 'fail') failed += 1
+  if (status === 'skip') skipped += 1
+  results.push({ suite, status, ms, exit: r.status, signal: r.signal, assertions: suiteAssertions })
 }
 
 console.log('\n================ 汇总 ================')
 for (const r of results) {
-  const mark = r.ok ? 'PASS' : 'FAIL'
-  const detail = r.ok
-    ? `${r.ms}ms  ${r.assertions} 断言`
-    : `exit=${r.status}${r.signal ? ` signal=${r.signal}` : ''}  ${r.assertions} 断言`
+  const mark = r.status === 'pass' ? 'PASS' : r.status === 'skip' ? 'SKIP' : 'FAIL'
+  const detail = r.status === 'skip'
+    ? `${r.ms}ms  跳过（${r.assertions} 断言）`
+    : r.status === 'pass'
+      ? `${r.ms}ms  ${r.assertions} 断言`
+      : `exit=${r.exit}${r.signal ? ` signal=${r.signal}` : ''}  ${r.assertions} 断言`
   console.log(`${mark}  ${r.suite.padEnd(30)} ${detail}`)
 }
-console.log(`${suites.length - failed}/${suites.length} 套件通过，共 ${assertions} 条断言`)
+const passed = results.filter((r) => r.status === 'pass').length
+console.log(`${passed} 通过，${skipped} 跳过，${failed} 失败；共 ${assertions} 条断言（${suites.length} 个套件）`)
 
 process.exit(failed === 0 ? 0 : 1)

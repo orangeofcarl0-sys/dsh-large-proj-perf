@@ -168,7 +168,7 @@ seed 校验同样要求 `snapshot.seq === index`，fork 的 boundary 查找直�
 
 - `debug.sessions`：只读列出 `agents` / `sessions` / observation cache / `coldLogMemo` 的计数与数组长度。禁止调用 `snapshotEvents()` / `deriveMessages()`，避免观测本身分配。
 - `debug.heap`：`process.memoryUsage()` + `v8.getHeapStatistics()` + `getHeapSpaceStatistics()`。
-- `debugAgentHandles`（默认 false，分析专用）：包装 `AgentRegistry.prototype.resume/create` 捕获 `AgentHandle`，暴露 `globalThis.__dshPerfProbe` 的 `dispose/detach/trim`。分析结束删除。
+- `debugAgentHandles`（分析专用一次性探针）：分析结束后已在 2.0 移除；产品包不再包含 `agent-debug.js`。
 - `analyze-heap.mjs`：解析 `edges`，建反向邻接，按目标算 retained size 与 retainer path。
 
 ### 7.2 实验
