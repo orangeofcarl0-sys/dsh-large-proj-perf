@@ -20,6 +20,29 @@
 
 （下次发布的变更）
 
+## [2.0.0] — 2026-12-15
+
+> 稳定版：MAJOR 2.0（仅支持 dsh 0.3），包含 2.0.0-dev.1 与 2.0.0-dev.2 的全部
+> 内容。在当前 dsh 0.3.0-rc.2 上完成等价兼容验证（上游作用点源码比对无变化、
+> `npm test` 17/17 套件 424 断言全绿、真实进程基础冒烟通过）后，按修订后的
+> VERSIONING §4.1 例外发布稳定版并移动 `latest`；性能数字沿用 0.3.0-rc.1 完整实测
+> （rc.2 热路径上游包未变）。`latest` 移动后，dsh 0.2.x 稳定版用户会看到 2.0.0 但被
+> `engines.dsh` 加载门禁拒绝。
+
+### 关键变更摘要
+
+- **破坏性**：支持范围收紧为 `engines.dsh: >=0.3.0-alpha.1 <0.4.0-0`；
+  移除 0.2 专属/退役能力（零拷贝 fork、冷读回写、legacy chunked materialize、
+  0.2 fast fold registry 安装路径）、未消费的 `turnOutline` API、`agent-debug`
+  分析探针及对应配置键与 stats 字段。
+- **正确性**：客户端 `frames` 守卫与配置确认前无副作用初始化；`backfillOnBoot`
+  迁移到 0.3 `sessionData.states.entries`；`memory-budget` 用 `wrapMethod` 并解耦
+  两个缓存目标；异步安装/dispose 竞态修复；导出 schemastery `Config` 并桥接
+  0.3 `SettingsForms`（失败显式返回）。
+- **结构**：三个 fast fold 收敛到单个 `buildCell` 分发器（`lib/fast-folds.js`）。
+- **验证**：dsh 0.3.0-rc.2 兼容性复核（全部 378 个官方包源码比对，热路径未变）；
+  完整条目见下方 [2.0.0-dev.1] 与 [2.0.0-dev.2]。
+
 ## [2.0.0-dev.2] — 2026-12-15
 
 > 预发布：dsh 0.3.0-rc.2 兼容性复核（仅支持 dsh 0.3）。按 VERSIONING §4.1，本版

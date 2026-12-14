@@ -6,7 +6,7 @@
 [![dsh](https://img.shields.io/badge/dsh-%3E%3D0.3.0--alpha.1-green)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **⚠️ 2.0 破坏性变更（开发中）**
+> **⚠️ 2.0 破坏性变更**
 >
 > - 只支持 **dsh 0.3**（`engines.dsh: >=0.3.0-alpha.1 <0.4.0-0`）；移除 0.2 专属
 >   能力与配置：零拷贝 fork、冷读回写、0.2 legacy 协议分支，以及分析用探针
@@ -20,9 +20,9 @@
 > - dsh 0.3.0-rc.1 完整实测：240k 冷读 **31.4 → 5.14 s**、91k Web 首行
 >   **8.81 → 3.88 s**、批量翻页阻塞 **1,589 → 705 ms**。
 > - 历史 1.x 版本与 dsh 0.2.2 记录见
->   [CHANGELOG 的重要版本速览](CHANGELOG.md#重要版本速览)。按发布规则，本轮
->   变更先记在 `[Unreleased]`，发布时定为 **2.0.0**（dsh 测试期用 `2.0.0-dev.N`
->   + `--tag next`）。
+>   [CHANGELOG 的重要版本速览](CHANGELOG.md#重要版本速览)。当前稳定版 **2.0.0**
+>   包含全部 2.0 变更；上游 dsh 0.3.0-rc.2 兼容性复核通过，性能数字沿用
+>   0.3.0-rc.1 完整实测（rc.2 热路径上游包未变）。
 
 DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长会话，降低打开时的
 延迟与内存占用。

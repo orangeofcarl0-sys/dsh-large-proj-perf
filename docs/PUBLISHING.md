@@ -75,11 +75,10 @@ export npm_config_proxy=<your-proxy-url>
 export npm_config_https_proxy=<your-proxy-url>
 ```
 
-### 预发布：适配 dsh 测试版
+### 适配 dsh 测试版：默认预发布，满足条件可直接发稳定版
 
-当本轮适配目标是 dsh 的测试版（`-alpha.N` / `-beta.N` / `-rc.N` / `-dev.N`）时，
-**不得**发稳定版，必须用预发布号并显式挂 `next`（规则见
-[VERSIONING.md](VERSIONING.md) §4.1）：
+本轮适配目标是 dsh 的测试版（`-alpha.N` / `-beta.N` / `-rc.N` / `-dev.N`）时，
+默认用预发布号并显式挂 `next`（规则见 [VERSIONING.md](VERSIONING.md) §4.1）：
 
 ```sh
 # 1) 确认预发布号未被占用
@@ -96,8 +95,10 @@ npm view dsh-large-proj-perf dist-tags
 dsh plugin --profile web add dsh-large-proj-perf@<X.Y.Z-dev.N>
 ```
 
-`latest` 只在 dsh 稳定版发布、且插件的完整链路（含 Web / 渲染 / live）复核通过后
-才移动。
+如果已在当前 dsh 测试版上完成等价验证（上游作用点源码比对无变化、`npm test` 全绿、
+真实进程基础冒烟通过），可按 §4.1 例外直接发布稳定版并移动 `latest`；在
+`CHANGELOG` 中写明测试版版本与验证范围，并注明 `latest` 移动对旧 dsh 稳定版用户
+的影响（会被 `engines.dsh` 门禁拒绝）。
 
 ### 发布后核验
 
@@ -129,9 +130,10 @@ git push origin v<version>
 - **版本号只在发布时决定**：开发轮次不逐次改 `package.json`，变更先记在
   `CHANGELOG.md` 的 `[Unreleased]`；发布时再按变更性质选 MAJOR / MINOR / PATCH。
 - **`engines.dsh` 收紧算 MAJOR**：即使用户代码零改动，旧 dsh 会被加载门禁拒绝。
-- **适配 dsh 测试版必须发预发布**：目标 dsh 是 alpha / beta / rc / dev 时，插件用
-  `X.Y.Z-dev.N` / `-rc.N` 并 `--tag next`；`latest` 只随稳定版 dsh 的适配移动
-  （[VERSIONING.md](VERSIONING.md) §4.1）。
+- **适配 dsh 测试版默认走预发布**：目标 dsh 是 alpha / beta / rc / dev 时，插件默认用
+  `X.Y.Z-dev.N` / `-rc.N` 并 `--tag next`；若已完成作用点源码比对、全套测试与真实
+  进程冒烟等等价验证，可按 [VERSIONING.md](VERSIONING.md) §4.1 例外直接发布稳定版并
+  移动 `latest`（须在 CHANGELOG 写明验证范围与影响）。
 
 升级 dsh 大版本（如 0.3）时，**必须同步更新 `engines.dsh` 的上界**，否则 dsh 会因
 门禁跳过本插件（见 `docs/COMPATIBILITY.md`「两个版本的区分」）。

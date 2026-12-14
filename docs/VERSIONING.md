@@ -46,43 +46,46 @@ npm 上可见的版本序列是 `1.4.0 → 1.10.1 → 1.16.0`，看起来像跳�
 - 一个版本号只能发布一次。发布前先确认不存在：
   `npm view dsh-large-proj-perf@<version> version`。
 
-### 4.1 上游 dsh 测试版适配：必须走插件预发布
+### 4.1 上游 dsh 测试版适配：默认预发布，充分验证后可发稳定版
 
-**纪律**：只要本轮适配的目标是 dsh 的测试版（`-alpha.N` / `-beta.N` / `-rc.N` /
-`-dev.N` 等非稳定版本），即使插件测试全绿、变更本身很小，也**不得**用稳定版
-发布，必须：
+**默认做法**：本轮适配目标是 dsh 的测试版（`-alpha.N` / `-beta.N` / `-rc.N` /
+`-dev.N` 等非稳定版本）时，先用插件预发布号发布：
 
 1. 插件版本使用预发布号：`X.Y.Z-dev.N` 或 `X.Y.Z-rc.N`；
 2. `npm publish` 显式 `--tag next`（或 `--tag alpha`），`latest` 保持在最后一个
    与**稳定版 dsh** 兼容的插件版本；
 3. `CHANGELOG` 条目写明适配的 dsh 测试版，例如
-   `适配 dsh 0.3.0-alpha.1（Session/data 分层）`；
-4. 只有等上游 dsh 发布稳定版，且插件的完整链路（含 Web / 渲染 / live）复核
-   通过后，才把该适配转入稳定版并移动 `latest`。
+   `适配 dsh 0.3.0-alpha.1（Session/data 分层）`。
 
-原因：dsh 测试版本身可能再次破坏接口；把测试版适配发到 `latest`，会让稳定版
-dsh 用户在下一次 `npm update` 中被动拿到一个以上游 alpha 为前提的插件版本。
-版本号与 dist-tag 是唯一能让 `npm install` 默认行为保持安全的机制。
+**例外：充分验证后可直接发稳定版**。如果已在当前 dsh 测试版上确认插件作用链路
+等价且测试全绿（至少：上游作用点源码比对无变化、`npm test` 全绿、真实进程基础冒烟
+通过），可以直接按稳定版本号发布并移动 `latest`，不必等待上游稳定版，也不必重跑
+未变化热路径的性能基准。采用该例外时必须在 `CHANGELOG` 写明：
 
-反例：为 `dsh 0.3.0-alpha.1` 适配后直接发 `1.17.0` 并移动 `latest`——稳定版
-dsh 用户会在下一次 `npm update` 中拿到只验证过 dsh alpha 的版本。
+- 适配的 dsh 测试版与验证范围（哪些链路实际验证、哪些因上游作用点未变而沿用既有
+  测量）；
+- `latest` 移动后，旧 dsh 稳定版用户会看到新版本但被 `engines.dsh` 加载门禁拒绝。
+
+原因：dsh 测试版本身可能再次破坏接口，所以默认仍走预发布；版本号与 dist-tag 是
+让 `npm install` 默认行为保持安全的机制。只有验证充分、且明确接受 `latest` 移动
+的后果时才使用稳定版例外。
 
 如果同一批改动里有一部分是稳定版 dsh 也需要的修复，应优先把那部分作为正常
-PATCH 发布；测试版 dsh 的适配单独走预发布，不要把稳定用户绑上测试线。
+PATCH 发布；测试版专属适配再单独处理。
 
 ## 5. 发布清单
 
 1. `npm test` 全绿（`prepublishOnly` 会再跑一次）。
 2. 把 `[Unreleased]` 改成 `## [X.Y.Z] — YYYY-MM-DD`，按 §3 选号；若目标 dsh 是
-   测试版，按 §4.1 使用预发布号（`X.Y.Z-dev.N` / `-rc.N`）。
+   测试版且未满足 §4.1 的稳定版例外，使用预发布号（`X.Y.Z-dev.N` / `-rc.N`）。
 3. `package.json` 的 `version` 改成同一个值。
 4. `npm pack --dry-run` 核对文件清单。
 5. 提交 `release: X.Y.Z`，打 `vX.Y.Z` tag。
-6. 稳定版：`npm publish --registry https://registry.npmjs.org`；测试版适配：
-   `npm publish --registry https://registry.npmjs.org --tag next`，**不要移动
+6. 稳定版（含 §4.1 例外）：`npm publish --registry https://registry.npmjs.org`；
+   预发布：`npm publish --registry https://registry.npmjs.org --tag next`，**不要移动
    `latest`**。
-7. `npm view dsh-large-proj-perf dist-tags` 确认 `latest` 指向稳定版；测试版额外
-   确认 `next` 指向新预发布。
+7. `npm view dsh-large-proj-perf dist-tags` 确认 `latest` 指向预期版本；有预发布时
+   额外确认 `next` 指向新预发布。
 8. push commit 与 tag。
 
 具体命令与 registry 注意事项见 [PUBLISHING.md](PUBLISHING.md)。
