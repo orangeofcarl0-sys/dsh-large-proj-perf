@@ -20,6 +20,31 @@
 
 （下次发布的变更）
 
+## [2.0.0-dev.2] — 2026-12-15
+
+> 预发布：dsh 0.3.0-rc.2 兼容性复核（仅支持 dsh 0.3）。按 VERSIONING §4.1，本版
+> 只发 `next`，`latest` 仍指向 1.16.2；性能数字沿用 0.3.0-rc.1 完整实测（rc.2 热路径
+> 上游包未变）。
+
+### dsh 0.3.0-rc.2 复核（2026-12-15）
+
+- `0.3.0-rc.2` 登记进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`。对全部 378 个
+  官方包做 rc.1 → rc.2 源码比对：插件作用点（`dsh-session` / `dsh-session-data` /
+  `dsh-session-persistence-jsonl` / `dsh-session-query` / `dsh-session-turn-outline` /
+  `dsh-message-feedback` / `dsh-session-title` / `dsh-settings` 等）无改动；
+  `dsh-session-projection` 与 `dsh-session-projection-cache` 仅注释变更。
+- 上游行为变化集中在：Computer Use 从可选组合包迁入 Web 内置配置（新增
+  `plugins.item.control` slot、`pluginNavigation.openItem`、
+  `@deepseek-ai/dsh-web-app/cua.patch.yml`，旧 `@deepseek-ai/dsh-cua-bundle`
+  profile 由 app-boot 自动迁移）；`agent-loop` 对已废弃的 `agents` 配置改为忽略并
+  告警；`dsh-llm-deepseek` 模型列表未变化时不再重复通知/日志；`SessionPanel` 活动
+  折叠预算不受手动展开影响。其余大量差异为 `.agents/notes` 路径与
+  `README.i18n.yaml` 文档清理。
+- 基础验证：`npm test` 17/17 套件、424 条断言全绿；隔离 0.3.0-rc.2 profile 真实
+  进程启动无报错，`stats.get` 中 `fastTurnOutline` / `fastMessageFeedback` /
+  `memoryBudget` / `chunkedMaterialize` 为 active（`fastTitleInput` 按设计在首次
+  build 前为 inactive）。
+
 ## [2.0.0-dev.1] — 2026-12-14
 
 > 预发布：MAJOR 2.0 破坏性清理，仅支持 dsh 0.3（dsh 0.3.0-rc.1 实测）。按
