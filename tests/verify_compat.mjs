@@ -33,7 +33,7 @@ const dshPkg = JSON.parse(readFileSync(join(dshRoot, 'package.json'), 'utf8'))
 
 // 插件开发/验证过的版本（与 lib/runtime.js 的 KNOWN_DSH_VERSIONS 保持一致，
 // 且必须落在 engines.dsh 声明的范围内）；不在列表里打 WARN（结构断言照跑，人工确认兼容性）
-const KNOWN_VERSIONS = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-alpha.1']
+const KNOWN_VERSIONS = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-alpha.1', '0.3.0-rc.1']
 console.log(`dsh version: ${dshPkg.version} (root: ${dshRoot})`)
 if (!KNOWN_VERSIONS.includes(dshPkg.version)) {
   warn(`dsh ${dshPkg.version} not in known list ${KNOWN_VERSIONS.join('/')}`, 'verify compatibility manually')
@@ -140,6 +140,22 @@ if (is030) {
   check('fast turnOutline resolves the 0.3 state entry',
     fastTurnSrc030.includes("data?.states?.entries?.get?.('turnOutline')")
       && fastTurnSrc030.includes('states.buildCell'))
+  const feedbackSrc = src('dsh-message-feedback')
+  check('messageFeedback projection keeps the O(n^2) targets.includes fold',
+    feedbackSrc.includes('key: "messageFeedback"') && feedbackSrc.includes('state.targets.includes'))
+  check('surface helpers exported for fast messageFeedback',
+    sessionSrc.includes('isAppendSurfaceEvent') && sessionSrc.includes('deriveEventMessage'))
+  const fastFeedbackSrc = readFileSync(new URL('../lib/fast-message-feedback.js', import.meta.url), 'utf8')
+  check('fast messageFeedback resolves the 0.3 state entry',
+    fastFeedbackSrc.includes("states?.entries?.get?.('messageFeedback')")
+      && fastFeedbackSrc.includes('states.buildCell'))
+  const titleSrc = src('dsh-session-title')
+  check('titleInput projection present (full-text normalize per user message)',
+    titleSrc.includes('key: "titleInput"') && titleSrc.includes('sessionTitleUserMessageOf'))
+  const fastTitleSrc = readFileSync(new URL('../lib/fast-title-input.js', import.meta.url), 'utf8')
+  check('fast titleInput dispatches the 0.3 state entry at build time',
+    fastTitleSrc.includes("cellDef?.key !== 'titleInput'")
+      && fastTitleSrc.includes('states.buildCell'))
 } else {
   check('registry internals (registrations/cells WeakMap/cellFor/buildCell) present',
     ['registrations = ', 'cells: ', 'new WeakMap()', 'cellFor', 'buildCell', 'stateVersion'].every((m) => projSrc.includes(m)))

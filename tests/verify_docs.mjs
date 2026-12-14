@@ -31,6 +31,8 @@ const DOCS = [
   'docs/RENDER-ANALYSIS.md',
   'docs/HARNESS-COMPARISON.md',
   'docs/COMPATIBILITY.md',
+  'docs/OPTIMIZATION-ANALYSIS.md',
+  'docs/OPTIMIZATION-DEEP-DIVE.md',
   'docs/PUBLISHING.md',
   'docs/VERSIONING.md',
   'tools/runtime-probe/README.md',

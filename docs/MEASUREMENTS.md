@@ -4,10 +4,11 @@
 **空间**（它在内存里占多少）、**渲染**（浏览器把窗口画出来要多久——完整版在
 [RENDER-ANALYSIS.md](RENDER-ANALYSIS.md)，这里只放摘要）。
 
-- 被测 dsh：`0.2.2-rc.1`（§1–§2.4.7 的历史基线）；`0.3.0-alpha.1`（§2.4.8 复核）
+- 被测 dsh：`0.2.2-rc.1`（§1–§2.4.7 的历史基线）；`0.3.0-alpha.1`（§2.4.8 复核）；
+  `0.3.0-rc.1`（§2.4.9 定向 A/B 与 §2.4.10 完整实测）
 - 素材：24 万事件 / 18.1 MB（zstd）的 v4 会话，用真实 `SessionStore` +
   真实 `JsonlSessionPersistence` 生成
-- 环境：Windows 10.0.26200、Node 24.14.1、隔离 home、`--max-old-space-size=2048`
+- 环境：Windows 10.0.26200、Node 24.14.1（历史）/ 24.22.3（§2.4.10）、隔离 home、`--max-old-space-size=2048`
 - 复跑工具：[`tools/runtime-probe/`](../tools/runtime-probe/README.md)
 
 > **每个数字都标了「能证明什么 / 不能证明什么」。** 前几轮吃过教训：把「同进程
@@ -22,6 +23,9 @@
 | 同进程二次读 | ~14 s | **0.35 s** | §1.3 |
 | 稳态 RSS（8–12 个 18 MB 会话） | 1324 MB | **690 MB** | §2.3 |
 | 单份事件树堆占用 | — | **87.7 MB**（18 MB zstd 的 4.8 倍） | §2.1 |
+
+> 上表是 dsh 0.2.2 的历史基线；dsh 0.3.0-rc.1 的完整实测（240k 冷读
+> **31.4 → 5.14 s**、Web 首行 **8.81 → 3.88 s**）见 §2.4.10。
 
 优化后剩余 3 秒的构成：解码 1.65 s + 其余 28 个投影单元 0.67 s +
 `turnOutline` 线性 fold 0.1 s + HTTP 序列化。
@@ -394,7 +398,14 @@ sessionData State Map，投影缓存自动 write-behind。用 91k 事件 / 11,37
 | fastTurnOutline off | 3,810 ms | 179 ms |
 | fastTurnOutline on（buildCell 线性 fold） | **2,904 ms** | 148 ms |
 
-首次读 −23.8%；二次读由 observation cache 命中，差异在噪声内。0.3 的上游
+首次读 −23.8%；二次读由 observation cache 命中，差异在噪声内。
+
+> **测量顺序警告**：这组是 off 先、on 后各一次，未控制 Windows 文件页缓存——
+> on 的第二跑可能已经吃到了 off 预热过的页缓存。0.3.0-rc.1 的 §2.4.9 / §2.4.10
+> 用交替顺序、每臂独立进程复测；**引用插件收益时以 §2.4.10 为准**，
+> 本表只保留为 alpha.1 的首次记录。
+
+0.3 的上游
 `turnOutline` 仍是 O(n²)，但该 fixture 的 turn 数（11,376）小于 0.2.2 的 20k
 turn 场景，所以绝对收益小于 `21.2 → 3.0 s` 那组；240k / 20k-turn 会话没有可读的
 0.3 fixture，未重测。
@@ -426,6 +437,183 @@ live 会话。
 （`invalid persisted inbox splice`、`Cannot read properties of undefined
 (reading 'length')`），属于 fixture 与新 data 层校验的差异，不是插件回归；
 小型会话与 91k fixture 可读。
+
+#### 2.4.9 dsh 0.3.0-rc.1 复核
+
+rc.1 是 0.3.0 的稳定化小版本。先把插件依赖的包逐个比对 alpha.1 与 rc.1 的
+`src` / `lib`（npm 包内容）：`dsh-session`、`dsh-session-store`、`dsh-session-data`、
+`dsh-session-persistence`、`dsh-session-persistence-jsonl`、`dsh-session-projection`、
+`dsh-session-projection-cache`、`dsh-session-query`、`dsh-session-turn-outline`、
+`dsh-api-session-controller`、`dsh-agent-loop`、`dsh-web-app`、`dsh-base`、
+`dsh-api-gateway`、`dsh-client-ui-chat` 的 `src` 全部逐字节一致；`lib` 唯一的
+作用点外差异是 `dsh-api-session-controller/lib/typert.host.js` 删除了
+`rewind/in-flight` 错误项（插件不使用该表）。rc.1 的其余差异是 rewind 残留清理
+（slot 目录、文档）、`HoverCard` disabled 重入驻留、CUA `blockAnimations` 配置，
+以及 cordis / schemastery 从 alpha 版固定到 4.2.0 / 3.20.0（这两个包的内容
+与 alpha 版一致）。
+
+因此在 rc.1 上做的是运行时链路与性能复核，不是重新适配：
+
+- `npm test` 19/19、440 断言；`verify_compat` 102 断言全过（0.3 分支）。
+- 隔离 home 真实启动：`fastTurnOutline=active`、`fastMessageFeedback=active`、
+  `fastTitleInput=active`、`memoryBudget=active`、`chunkedMaterialize=active`、
+  `zeroCopyFork=retired`、`coldWriteBack=off`。
+- 91k / 11,376 turn passive read：同进程二次读 140–212 ms；memoryBudget 1 条 /
+  91,050 事件 / 133,752,450 B（127.6 MiB），与 alpha.1 相同。
+
+端到端墙钟受系统负载影响太大，不能用来判断单个 fold 的收益。改用同一份真实
+事件（`handle.read()` 读出 91,050 条）在单进程里直接跑组件级 fold，各 3 次：
+
+| fold | wall 中位 | CPU 中位 | 输出 |
+|---|---:|---:|---|
+| turnOutline 上游 `def.apply`（O(n²)） | 1,030 ms | 1,015 ms | 11,376 turn |
+| turnOutline 插件线性 fold（O(n)） | **26 ms** | **31 ms** | JSON 序列化逐字节相等 |
+| messageFeedback 上游 `def.apply`（O(n²)） | 562 ms | 594 ms | 11,376 targets |
+| messageFeedback 插件线性 fold（O(n)） | **11 ms** | **77 ms** | JSON 序列化逐字节相等 |
+| titleInput 上游（每条 user 消息全文清洗） | 253.7 ms | — | 4,550 万字符 |
+| titleInput 插件 fast fold | **6.2 ms** | — | 状态 `{first,count,lastSeq}` 逐字节相等 |
+
+`messageFeedback` 的收益在真实进程里用 A/B 复测（每次清空投影缓存、全新进程，
+仅 `DSH_PERF_FAST_MESSAGE_FEEDBACK` 不同）：
+
+| 配置 | 冷投影读 | 返回字节 |
+|---|---:|---:|
+| fastMessageFeedback off | 4,052 / 3,756 ms（中位 **3,904**） | 2,595,711 |
+| fastMessageFeedback on | 2,758 / 2,886 ms（中位 **2,822**） | 2,595,711 |
+
+中位 **−27.7%**（−1,082 ms），返回内容逐字节相同。turnOutline 的折叠成本已从
+约 1.0 s 降到约 0.03 s；端到端读还要叠加解压/解析（该 fixture 的
+`handle.read()` 约 1.26 s）、其它投影单元与响应序列化。§2.4.8 的
+3,810 → 2,904 ms 是 off→on 顺序、未控制页缓存的两跑，方向正确，但不应作为
+精确百分比引用；**引用插件收益时以本节的组件级与 A/B 数字为准**。
+
+`titleInput` 同样用 A/B 复测（清缓存、全新进程，仅
+`DSH_PERF_FAST_TITLE_INPUT` 不同）：
+
+| 配置 | 冷投影读 | 返回字节 |
+|---|---:|---:|
+| fastTitleInput off | 2,668 / 2,616 ms（中位 **2,642**） | 2,595,711 |
+| fastTitleInput on | 2,172 / 2,274 ms（中位 **2,223**） | 2,595,711 |
+
+中位 **−15.9%**（−419 ms）。除了组件级的 253.7 → 6.2 ms，省掉的 4,550 万字符
+拼接/清洗也减少了 GC 与后续分配，所以端到端收益高于组件差值。
+
+浏览器侧（rc.1，注册过的 91k / 11,376 turn fixture，fresh Chrome）：
+
+`fastMessageFeedback`（相邻两轮，仅该开关不同）：
+
+| 配置 | 首行 | 打开峰值 Host 堆增量 | 稳态 Host 堆增量 | 页面堆稳态 |
+|---|---:|---:|---:|---:|
+| fastMessageFeedback off | 6,368 ms | +157.5 MiB | +85.5 MiB | 63.0 MiB |
+| fastMessageFeedback on | **4,808 ms** | +148.7 MiB | +84.0 MiB | 51.9 MiB |
+
+首行 **−24.5%**（−1,560 ms）；峰值 Host 堆少 8.8 MiB，稳态基本持平。页面堆
+51.9 vs 63.0 MiB 只有单轮样本（两轮都开着 containment），不作为收益声明。
+
+`fastTitleInput`（两序四轮，仅该开关不同）：
+
+| 配置 | 首行（中位） | 打开峰值 Host 堆增量 | 稳态 Host 堆 |
+|---|---:|---:|---:|
+| fastTitleInput off | 4,721 / 4,667 → **4,694 ms** | +167.5 MiB（301.6 − 基线） | 216.4 MiB |
+| fastTitleInput on | 3,868 / 3,917 → **3,893 ms** | +154.9 MiB（287.4 − 基线） | 216.8 MiB |
+
+首行 **−17.1%**（−801 ms），峰值少约 12.6 MiB，稳态持平；两序（off→on 与
+on→off）都是 on 更快，排除了页缓存顺序的解释。
+
+更早的 6,695 / 6,644 / 8,326 ms 那组是 messageFeedback 优化前的对照，已被
+上表取代。结论：**0.3.0-rc.1 上首行的两个插件侧收益是 messageFeedback 与
+titleInput 线性/fast fold；turnOutline 载荷（2.59 MB，占投影载荷 99.96%）
+仍是浏览器侧最大但未动的部分——本机只值约 90 ms，主要是远端带宽问题**。
+本节是 2026-12-13 的定向 A/B 记录；2026-12-14 的完整复测（主图
+`plugin-vs-none.svg` 的数据来源）见 §2.4.10。轮次之间的绝对值受系统负载影响，
+引用主图数字时以 §2.4.10 为准。
+
+缓存预算（5 × 91k passive read，同进程；`debug.sessions` 取条目数）：
+
+| 预算 | 保留条目 | 事件 | 估算字节 |
+|---|---:|---:|---:|
+| 无预算 | 5 | 455,187 | 637.8 MiB（按 127.6 MiB/条推算） |
+| 512 MiB | 4 | — | 510.1 MiB（534,939,288 B） |
+| 256 MiB | 2 | — | 255.1 MiB（267,452,016 B） |
+
+<a id="2410-dsh-030-rc1-完整实测"></a>
+#### 2.4.10 dsh 0.3.0-rc.1 完整实测（2026-12-14，主图来源）
+
+§2.4.9 是定向 A/B；本节是在同一台机器上重跑的一轮完整实测，覆盖主图
+`plugin-vs-none.svg` 的全部数字。环境：dsh 0.3.0-rc.1、插件 1.17.0-dev.1
+工作树副本（`lib/` 与 `package.json` 直接拷入隔离 profile）、Node 24.22.3、
+Chrome 158.0.8127.108、隔离 home
+`F:/dsh-rt/full-030-rc1`。fixture：`session-probe-long`（240,000 事件 /
+30,000 turn）、`session-rc1-bench-91k`（读回 91,074 事件 / 11,376 turn）与
+5 个 91k 会话 `session-mem-probe-91k-1..5`。插件默认为全开（三个 fast fold +
+512 MiB budget + containment）；无插件 profile 只有 `dsh-base` + `dsh-web-app`。
+
+**冷读**（每次独立进程、清投影缓存；on/off 交替顺序各 2 轮，取中位）：
+
+| 会话 | 无插件 | 有插件 | 变化 | 返回字节 |
+|---|---:|---:|---:|---:|
+| 240k / 30k turn | 32,055 / 30,830 → **31,442 ms** | 5,233 / 5,041 → **5,137 ms** | **−83.7%** | 6,881,223（一致） |
+| 91k / 11,376 turn | 5,406 / 5,545 → **5,476 ms** | 3,303 / 3,359 → **3,331 ms** | **−39.2%** | 2,595,757（一致） |
+
+两侧返回的投影 JSON 字节数一致（未做 OS 页缓存清空，用交替顺序控制；绝对值
+与 §2.4.9 的轮次差异来自系统负载）。240k 会话里 turnOutline 的 O(n²) 折叠、
+messageFeedback 的 O(n²) 去重与 titleInput 的全文清洗叠加，无插件冷读约 31 s。
+
+**投影 fold 组件**（同一份 91,074 事件、单进程 `--expose-gc`、5 次中位）：
+
+| fold | 上游 | 插件 | 变化 | 等价性 |
+|---|---:|---:|---:|---|
+| turnOutline（O(n²) → O(n)） | 772.2 ms | **26.5 ms** | **−96.6%** | 11,376 turn，JSON 逐字节相等 |
+| messageFeedback（O(n²) → Set+push） | 681.8 ms | **11.8 ms** | **−98.3%** | 11,376 targets，JSON 逐字节相等 |
+| titleInput（每条全文清洗 → fast path） | 296.2 ms | **10.0 ms** | **−96.6%** | `{first,count,lastSeq}` 逐字节相等 |
+
+**浏览器打开**（`session-rc1-bench-91k`，fresh Chrome，200 ms 采样，无强制 GC，
+两序各 2 轮）：
+
+| 配置 | 首行 | 打开峰值 Host 堆增量 | 稳态 Host 堆 |
+|---|---:|---:|---:|
+| 无插件 | 8,997 / 8,616 → **8,807 ms** | +201.1 / +160.9 → **+181.0 MiB** | 214.6 / 214.7 → **214.7 MiB** |
+| 有插件 | 3,778 / 3,973 → **3,876 ms** | +160.0 / +153.7 → **+156.9 MiB** | 216.4 / 216.5 → **216.5 MiB** |
+
+首行 **−56.0%**；峰值增量 **−13.3%**（两轮波动大：无插件 160.9–201.1 MiB，
+有插件 153.7–160.0 MiB，n=2 不作为精确百分比）；稳态 +0.8% 属于噪声。Chrome
+渲染进程 Working Set 与页面 JS 堆在两臂间也随 GC 时机波动（页面堆 50.4 vs
+58–60 MiB、渲染进程 204.7–205.1 vs 252.2–253.3 MiB），本插件不把 Chrome 侧堆
+作为收益声明。
+
+**批量翻页**（`session-probe-long`，`renderTiming=true`，快速连续点「加载更早」
+10 次、每 250 ms 一次；containment 关 vs 开）：
+
+| 最终行数 | containment 关 | containment 开 | 阻塞变化 | 最长任务（关 → 开） |
+|---:|---:|---:|---:|---:|
+| 1,000 | 1,589 ms（9 长任务） | **705 ms**（9 长任务） | **−55.6%** | 443 → 427 ms |
+| 1,100 | 2,122 ms（11 长任务） | **916 ms**（10 长任务） | **−56.8%** | 348 → 427 ms |
+
+每 250 ms 点击一次时，containment 开的一轮首次点击可能落在 `pendingConsumption`，
+10 次点击只加载 9 页（1,000 行），因此补了一轮 11 次点击（1,100 行）；上表按
+相同最终行数配对。**总阻塞稳定减半，但最长任务没有一致的改善**（443 → 427 /
+348 → 427 ms），不把最长任务作为收益声明。旧 0.2.2 的 2,836 → 1,489 ms 仍作为
+历史基线保留在 RENDER-ANALYSIS §7。
+
+**缓存预算**（5 × 91k passive read，同进程、GC 后取最终 Host 堆）：
+
+| 预算 | 保留条目 | 最终 Host 堆 | stats 估算字节 | 淘汰 | 重开第 1 个 |
+|---|---:|---:|---:|---:|---:|
+| 无预算 | 5 | **653.6 MiB** | —（5 × 约 127.6 MiB） | 0 | 195 ms（热） |
+| 512 MiB | 4 | **539.2 MiB** | 510.1 MiB（534,927,536 B） | 1 | 2,019 ms（冷） |
+| 256 MiB | 2 | **310.3 MiB** | 255.1 MiB（267,466,706 B） | 3 | 1,981 ms（冷） |
+
+相对无预算：512 MiB **−17.5%**、256 MiB **−52.5%**。每个会话增量 114.3–116.3 MiB；
+预算只淘汰 `refs = 0` 的最旧条目，512 MiB 保留 4 条 / 256 MiB 保留 2 条；被淘汰
+会话重开重新冷读约 2.0 s。
+
+**边界**：本节的 n=2 浏览器对照与单 fixture 冷读不能外推到所有会话/机器；冷读
+绝对值在几次运行间有 10–30% 波动，比例与不变式（返回字节相同、状态等价）才是
+主要结论。`npm test` 19/19、440 断言；`verify_compat` 102 断言。
+
+冷投影读的逐包耗时、浏览器载荷拆分与剩余优化排序见
+[OPTIMIZATION-ANALYSIS.md](OPTIMIZATION-ANALYSIS.md)（`messageFeedback` 已落地；
+turnOutline 载荷 2.59 MB 占投影载荷 99.96%，是下一个上游/客户端项）。
 
 ### 2.5 为什么「18 MB 的会话 → 149 MB 增量」
 

@@ -20,6 +20,100 @@
 
 （下次发布的变更）
 
+### 0.3.0-rc.1 完整实测与主图重绘（2026-12-14）
+
+- 在隔离 home `F:/dsh-rt/full-030-rc1` 用当前工作树打包件 vs 无插件 profile
+  重跑完整实测（dsh 0.3.0-rc.1、Node 24.22.3、Chrome 158.0.8127.108）：
+  - 冷读（on/off 交替各 2 轮）：240k `31.4 → 5.14 s`（−83.7%），91k
+    `5.48 → 3.33 s`（−39.2%）；两侧返回投影 JSON 字节一致。
+  - 投影 fold 组件（91,074 事件、单进程、5 次中位）：turnOutline
+    `772.2 → 26.5 ms`、messageFeedback `681.8 → 11.8 ms`、titleInput
+    `296.2 → 10.0 ms`；输出/状态 JSON 序列化逐字节相等。
+  - Web 打开（91k、fresh Chrome、两序各 2 轮）：首行 `8.81 → 3.88 s`
+    （−56.0%）；打开峰值 Host 堆增量 `+181.0 → +156.9 MiB`（n=2，波动大）；
+    稳态 Host 堆持平（214.7 vs 216.5 MiB）。
+  - 批量翻页（240k，同 1,000 行，containment 关/开）：阻塞
+    `1 589 → 705 ms`（−55.6%）；最长任务无稳定改善（443 → 427 ms）。
+  - 缓存预算（5 × 91k passive read）：无预算 5 条 `653.6 MiB` → 512 MiB 4 条
+    `539.2 MiB`（−17.5%）/ 256 MiB 2 条 `310.3 MiB`（−52.5%）。
+- 重绘 `docs/assets/plugin-vs-none.svg` 为 0.3.0-rc.1 完整实测（耗时/阻塞、
+  投影 fold、Host 堆、缓存预算四面板）；移除旧的 0.3 补充图，同步 README、
+  MEASUREMENTS §2.4.10 与 COMPATIBILITY。0.2.2-rc.5 旧基线保留在
+  MEASUREMENTS §1–§2.4.7。
+- 本 `[Unreleased]` 中 2026-12-12/13 的 rc.1 单项 A/B 与分析文档数字是当时的
+  定向快照；完整复测以 §2.4.10 为准。
+
+### dsh 0.3.0-rc.1 复核与清单修正
+
+- 上游 rc.1 是稳定化小版本：插件挂载的 15 个包（session / session-store /
+  session-data / persistence / jsonl / projection / projection-cache / query /
+  turn-outline / api-session-controller / agent-loop / web-app / base /
+  api-gateway / client-ui-chat）在 alpha.1 与 rc.1 之间 `src` 逐字节一致；
+  `lib` 只有 `dsh-api-session-controller/lib/typert.host.js` 删除了
+  `rewind/in-flight` 错误项（插件不使用）。rc.1 的其余差异是 rewind 残留清理、
+  `HoverCard` 重入、CUA `blockAnimations`，依赖固定到 cordis 4.2.0 /
+  schemastery 3.20.0。
+- `0.3.0-rc.1` 登记进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`；真实启动状态
+  `fastTurnOutline=active`、`fastMessageFeedback=active`、
+  `fastTitleInput=active`、`memoryBudget=active`、`chunkedMaterialize=active`、
+  `zeroCopyFork=retired`、`coldWriteBack=off`。
+  客户端在 headless Chrome 中完成 apply → `config.get` → containment 样式注入，
+  无页面异常。
+- 性能复核改为组件级 + A/B：turnOutline **1,030 → 26 ms**；
+  messageFeedback **562 → 11 ms**；titleInput **254 → 6 ms**。
+  messageFeedback A/B 冷读 **3,904 → 2,822 ms**；titleInput A/B 冷读
+  **2,642 → 2,223 ms**、首行 **4,694 → 3,893 ms**。输出均逐字节相等。
+  1.17.0-dev.1 条目里的 3,810 → 2,904 ms 是未控制页缓存顺序的两跑，按
+  VERSIONING §7 保留为历史记录，不再作为精确百分比引用。
+- 新增 `docs/OPTIMIZATION-ANALYSIS.md`：冷投影读 4.4 s 的逐包拆解、浏览器载荷
+  2.59 MB（turnOutline 占 99.96%），并据此定位并落地了 messageFeedback 优化。
+- 新增 `docs/OPTIMIZATION-DEEP-DIVE.md`：turnOutline 字段/deflate 拆解（无预览版
+  147 KB / deflate 53 KB，−95.8%；本机 deflate+inflate+parse 约 90 ms）、
+  标题 fast path（253.7 → 6.2 ms，已落地）、并行 JSONL 解码的 no-go 证据
+  （zstd worker ×8 158.7 ms vs 私有 150 ms；parse 的 v8 传输 294+460 ms >
+  顺序 parse 315–481 ms）。
+- 修正 `peerDependencies`：`@deepseek-ai/dsh` / `dsh-session` 上界对齐
+  `engines.dsh`（`<0.4.0-0`），cordis 改 `^4.1.0`（覆盖 0.2.2 的 4.1 与 0.3 的
+  4.2），三项标为 optional（由宿主提供），避免 npm 为插件另装一套 dsh。
+
+### fastMessageFeedback：0.3 冷读的第二个 O(n²) fold
+
+- 新增配置 `fastMessageFeedback`（默认开，仅 dsh 0.3）。`messageFeedback`
+  投影对每条 append 的 `assistant/message` 做 `targets.includes()` + 整数组
+  复制；冷 `buildCell` 改为 `Set` 去重 + 一次 push，live `def.apply` 保持上游，
+  feedback put/delete 仍委托上游（zod 校验与 items 顺序不变）。
+- 91k / 11,376 turn：组件级 fold **562 → 11 ms**，冷投影读 A/B
+  **3,904 → 2,822 ms**（−27.7%），Web 首行 **6,368 → 4,808 ms**（−24.5%），
+  打开峰值 Host 堆 +157.5 → +148.7 MiB。输出 JSON 序列化逐字节相等。
+- 状态进 `stats.patches.fastMessageFeedback`（active / inactive / off）；
+  等价性探针失败时自动 inactive，不覆盖上游。
+- 新增 `tests/test_fast_message_feedback.mjs`（12 断言）。
+
+### fastTitleInput：0.3 冷读的标题清洗 fast path
+
+- 新增配置 `fastTitleInput`（默认开，仅 dsh 0.3）。上游 `titleInput` 对每条
+  `user/message` 做 `extractTextContent` + 5 组全局正则；fast fold 只在第一条
+  eligible 消息拼接全文，之后逐 block 用码点状态机找第一个“会保留下来的非空白
+  字符”；含控制/ESC/方向字符的消息回退上游 `def.apply`。
+- 91k / 11,376 turn / 4,550 万字符：组件 **253.7 → 6.2 ms**；冷投影读 A/B
+  **2,642 → 2,223 ms**（−15.9%）；Web 首行 A/B **4,694 → 3,893 ms**
+  （−17.1%，两序四轮）。状态 `{first,count,lastSeq}` 逐字节相等。
+- `titleInput` 由 `dsh-session-title` 的 Service.init 注册，可能晚于插件安装；
+  因此 buildCell wrapper 在第一次真正构建时对传入的 def 跑等价探针，失败则
+  `inactive` 并永久交回上游。
+- 新增 `tests/test_fast_title_input.mjs`；`npm test` **19/19、440 断言**；
+  `verify_compat` **102 断言**。
+
+### turnOutline 增量读取 API（服务端契约）
+
+- 新增插件 API `turnOutline.index` 与 `turnOutline.previews`
+  （`lib/turn-outline-slice.js`）：索引 294,683 B / deflate 57,242 B
+  （较 1.25 MB −95.4%）；21 turn 预览 4,533 B / 26 ms。
+- 上游 `turnOutline` projection 与 wire 保持全量，旧客户端不受影响；索引 +
+  按需预览的客户端 `useTurnPreviews` 仍待 dsh 上游接入（见
+  `docs/OPTIMIZATION-DEEP-DIVE.md` §1.5）。
+- 新增 `tests/test_turn_outline_slice.mjs`；切片只读、闭区间、单次最多 500 turn。
+
 ## [1.17.0-dev.1] — 2026-12-12
 
 > 预发布：适配 dsh 0.3.0-alpha.1（上游测试版）。按 VERSIONING §4.1，本版只发

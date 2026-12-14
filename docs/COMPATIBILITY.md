@@ -1,8 +1,8 @@
 # 兼容性与插件规范
 
-> **验证边界**：本文的实测结论以 **dsh 0.3.0-alpha.1** 为当前基准；0.2.2-rc.1→rc.5
-> 与 0.3.0-alpha.1 的每个版本都做过关键包逐文件比对。版本矩阵里每一行的结论来自
-> 该版本发布时对关键包源码的逐字节比对，不是对未来的预测。
+> **验证边界**：本文的实测结论以 **dsh 0.3.0-rc.1** 为当前基准；0.2.2-rc.1→rc.5、
+> 0.3.0-alpha.1 与 0.3.0-rc.1 的每个版本都做过关键包逐文件比对。版本矩阵里每一行
+> 的结论来自该版本发布时对关键包源码的逐字节比对，不是对未来的预测。
 
 本文面向维护者：记录各 dsh 版本对插件作用点的影响、破坏性变更、两个容易混淆的
 版本语义，以及插件清单规范。
@@ -22,9 +22,9 @@
 `tests/verify_compat.mjs` 有断言锁住这条（`verified list: every verified version
 falls inside engines.dsh`），并要求两处清单逐项相同。
 
-升级 dsh 到新的 0.3.x / 0.4.x 时先跑 `verify_compat`；0.3.0-alpha.1 已适配并登记，
-新的 0.3.x 小版本若作用点未变会直接通过。跨到 0.4.x 时门禁会拒绝——那时必须先更新
-`engines.dsh`，再补充实测。
+升级 dsh 到新的 0.3.x / 0.4.x 时先跑 `verify_compat`；0.3.0-alpha.1 已适配，
+0.3.0-rc.1 复核通过（插件挂载的包逐字节一致）并登记，新的 0.3.x 小版本若作用点
+未变会直接通过。跨到 0.4.x 时门禁会拒绝——那时必须先更新 `engines.dsh`，再补充实测。
 
 ## 版本矩阵
 
@@ -53,12 +53,13 @@ falls inside engines.dsh`），并要求两处清单逐项相同。
 | 0.2.2-rc.2 | **包版本刷新**。`npm test` 全绿（`verify_compat` 对 rc.2 的真实包源码跑全部特征断言，含新增的渲染链路上游形状断言），已登记进 `KNOWN_DSH_VERSIONS` |
 | 0.2.2-rc.3 / rc.4 / rc.5 | **同线小版本，作用点零变化**。逐版本比对：rc.3 只改 `dsh-api-session-controller/lib/typert.host.js` 的类型声明；rc.4 只给 `dsh-session-persistence-jsonl/lib/worker.cjs` 加 `CONTENT_REFUSED` 错误码；rc.5 无源码变化。七个作用点包（session / jsonl persistence / projection / turn-outline / query / session-controller / gateway）的源码逐字节一致。rc.5 上 `npm test` 13/13 全绿，三个版本均登记进 `KNOWN_DSH_VERSIONS` |
 | **0.3.0-alpha.1** | **Session/data 分层大更新**（见下节）。`Session`/`SessionStore` 迁到 `dsh-session-store`，fork 迁到 `SessionData.fork`；投影 fold 迁到 `sessionData.states`；投影缓存自动 write-behind。fast fold 重挂 `buildCell`；`zeroCopyFork` / `coldWriteBack` 退役。`npm test` 16/16、403 断言 |
+| **0.3.0-rc.1** | **稳定化小版本，作用点零变化**。逐包比对：`dsh-session-store` / `dsh-session-data` / `dsh-session` / `dsh-session-persistence` / `dsh-session-persistence-jsonl` / `dsh-session-projection` / `dsh-session-projection-cache` / `dsh-session-query` / `dsh-session-turn-outline` / `dsh-api-session-controller` / `dsh-agent-loop` / `dsh-web-app` / `dsh-base` / `dsh-api-gateway` / `dsh-client-ui-chat` 的 `src` 与 alpha.1 逐字节一致；`lib` 只有 `dsh-api-session-controller/lib/typert.host.js` 删掉了 `rewind/in-flight` 错误项，与插件作用点无关。rc.1 的差异只在 rewind 清理（typert 错误表、slot 目录、文档）、`HoverCard` disabled 重入驻留、CUA `blockAnimations` 配置，以及依赖稳定化（cordis 4.2.0 / schemastery 3.20.0 / cordis 插件 1.2.0·1.3.0）。插件侧新增 `fastMessageFeedback` 与 `fastTitleInput`；§2.4.10 完整复测（1.17.0-dev.1）：240k 冷读 **31.4 → 5.14 s**、91k Web 首行 **8.81 → 3.88 s**、5×91k 缓存预算 **653.6 → 539.2 / 310.3 MiB**。`npm test` 19/19、440 断言 |
 
 **未验证的版本**：`0.1.3` 正式版、`0.1.4`、`0.1.6` 从未实测（现已不在支持范围内）；
 `0.2.2` 的更高小版本出现时，先跑 `node tests/verify_compat.mjs` 与
 `npm test`，再决定是否登记。
 
-## 0.3.0-alpha.1：Session/data 分层
+## 0.3.0（alpha.1 / rc.1）：Session/data 分层
 
 ### 结构变化
 
@@ -73,9 +74,11 @@ falls inside engines.dsh`），并要求两处清单逐项相同。
 
 ### 插件作用链路矩阵
 
-| 能力 | 0.3.0-alpha.1 状态 | 处理 |
+| 能力 | 0.3 状态 | 处理 |
 |---|---|---|
 | `fastTurnOutline` | **active（重挂）** | 只替换 `sessionData.states.buildCell` 的冷读构建，用线性 fold；live `def.apply` 保持上游，避免 0.3 的 `Object.is` 视图门控漏推送 |
+| `fastMessageFeedback` | **active（rc.1 起新增）** | 同一 `buildCell` 机制：`assistant/message` 的 `targets.includes()` + 整数组复制换成 `Set` + 一次 push；feedback put/delete 仍委托上游。完整复测组件 **682 → 12 ms**；与 turnOutline / titleInput 共同把 91k 冷读 5.48 → 3.33 s、Web 首行 8.81 → 3.88 s（§2.4.10） |
+| `fastTitleInput` | **active（rc.1 起新增）** | 第一条 eligible 消息后不再拼接全文/跑 5 组正则，逐 block 码点状态机判空；控制/ESC/方向字符回退上游。组件 **296 → 10 ms**；状态 `{first,count,lastSeq}` 逐字节相等（§2.4.10） |
 | `memoryBudget` | active | `sessionQuery._observations.cache`、`coldLogMemo`、`refs` 判据未变 |
 | `chunkedMaterialize` | active | `encodeMaterialization(meta, inheritedEventCount, events)` 未变 |
 | `renderTiming` / `historyBudget` | active（默认关，按需开） | controller 分页 / 投影入口未变 |
@@ -91,14 +94,48 @@ falls inside engines.dsh`），并要求两处清单逐项相同。
 - 0.2.2 的合成 fixture 有两类不兼容：`invalid persisted inbox splice at session seq N`
   与 `Cannot read properties of undefined (reading 'length')`。它们是 fixture / 校验
   问题，不是插件回归；小型会话与 91k fixture（`session-mem-probe-91k-1`）可读。
-- 91k / 11,376 turn 的 passive `session/projections`：fast fold off **3,810 ms**，
-  on **2,904 ms**（−23.8%）；同进程二次 179 → 148 ms。详见 MEASUREMENTS §2.4.8。
-- 5 × 91k passive read 的字节预算复核：512 MiB 保留 4 条 / 510.1 MiB（淘汰 1 次），
-  256 MiB 保留 2 条 / 255.1 MiB（淘汰 3 次）。
+- 91k / 11,376 turn 的三个 fold（同一份 91,074 事件、单进程、5 次中位）：
+  turnOutline 上游 **772.2 ms** → 插件 **26.5 ms**；messageFeedback 上游
+  **681.8 ms** → 插件 **11.8 ms**；titleInput 上游 **296.2 ms** → 插件
+  **10.0 ms**；输出/状态 JSON 序列化逐字节相等。
+- 完整实测（插件默认 vs 无插件，§2.4.10）：240k 冷读 **31.4 → 5.14 s**
+  （−83.7%），91k 冷读 **5.48 → 3.33 s**（−39.2%），91k Web 首行
+  **8.81 → 3.88 s**（−56.0%），返回字节一致。更早的定向 A/B 见 §2.4.9。
+- 5 × 91k passive read 的字节预算复核：无预算 5 条 / **653.6 MiB**；512 MiB
+  保留 4 条 / **539.2 MiB**（估算 510.1 MiB，淘汰 1 次）；256 MiB 保留 2 条 /
+  **310.3 MiB**（估算 255.1 MiB，淘汰 3 次）。
 - 真实 0.3 JSONL materialize（60k 事件）：原生 2 帧 / 69,877 B → 分片 3 帧 /
   71,215 B，逐帧解压字节完全一致。
-- `verify_compat` 97 断言；`npm test` 16/16、403 断言；`smoke_fork` 与
+- `verify_compat` 102 断言；`npm test` 19/19、440 断言；`smoke_fork` 与
   `e2e_real_components` 在 0.3 上跳过（legacy fork / registry 测试）。
+
+### 0.3.0-rc.1 复核
+
+- **源码**：上节列出的 15 个插件作用点包在 rc.1 与 alpha.1 之间 `src` 逐字节
+  一致；`lib` 仅 `dsh-api-session-controller/lib/typert.host.js` 删除了
+  `rewind/in-flight` 错误项（插件不使用该表）。rc.1 的其余差异是 rewind 残留
+  清理、`HoverCard` 重入、CUA `blockAnimations`，以及把 cordis / schemastery
+  固定到 4.2.0 / 3.20.0（两者内容与 alpha 版一致）。
+- **运行时**：隔离 home 以本地打包件启动，0.3 分支全部命中：
+  `fastTurnOutline=active`、`fastMessageFeedback=active`、
+  `fastTitleInput=active`、`memoryBudget=active`、
+  `chunkedMaterialize=active`、`zeroCopyFork=retired`、`coldWriteBack=off`。
+- **客户端**：headless Chrome 加载 rc.1 的 Web app，client bundle 的 `apply`
+  执行（`__dshPerfClient=true` / `__dshPerf` 出现）→ `config.get` 返回 →
+  containment 样式注入；`renderTiming` 默认关闭时诊断入口按设计拆除，
+  containment 保留。全程无页面异常。
+- **测试**：`npm test` 19/19、440 断言；`verify_compat` 102 断言；`0.3.0-rc.1` 已登记
+  进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`。
+- **性能**：完整实测（§2.4.10）组件级 fold 中位 turnOutline 772.2 → 26.5 ms、
+  messageFeedback 681.8 → 11.8 ms、titleInput 296.2 → 10.0 ms（输出均逐字节
+  相等）；240k 冷读 31.4 → 5.14 s，91k 冷读 5.48 → 3.33 s；5×91k 缓存预算
+  最终 Host 堆 653.6 → 539.2 / 310.3 MiB。
+- **浏览器**：91k 会话 fresh Chrome 两序各 2 轮：首行 **8.81 → 3.88 s（−56.0%）**，
+  打开峰值 Host 堆增量 +181.0 → +156.9 MiB（−13.3%，n=2 波动大），稳态持平；
+  批量翻页（同 1,000 行）阻塞 **1 589 → 705 ms（−55.6%）**，最长任务无稳定改善。
+  主图见 README 的 [plugin-vs-none.svg](../docs/assets/plugin-vs-none.svg) 与
+  MEASUREMENTS §2.4.10。冷读逐包拆解与剩余优化排序见
+  [OPTIMIZATION-ANALYSIS.md](OPTIMIZATION-ANALYSIS.md)。
 
 ## 0.1.3-alpha.2：persistence 重写
 

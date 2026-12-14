@@ -1,7 +1,8 @@
 # 架构与实现
 
-> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.3.0-alpha.1** 为准，并保留
-> 0.2.2 的关键差异。dsh 每升一个版本，文中的方法名与结构都可能变化——升级后请以
+> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.3.0-rc.1** 为准（其插件作用点
+> 包与 0.3.0-alpha.1 逐字节一致），并保留 0.2.2 的关键差异。dsh 每升一个版本，文中
+> 的方法名与结构都可能变化——升级后请以
 > `tests/verify_compat.mjs` 的断言结果和实际 `stats.get` 为准，不要默认本文仍然
 > 成立。
 
@@ -26,7 +27,9 @@
 
 | 侧 | 能力 | 效果 |
 |---|---|---|
-| 读取 | `fastTurnOutline` | 冷读从十秒级降到秒级（MEASUREMENTS §1.3） |
+| 读取 | `fastTurnOutline` | 240k 冷读 31.4 → 5.14 s；91k fold 772 → 27 ms（MEASUREMENTS §2.4.10） |
+| 读取 | `fastMessageFeedback`（0.3） | 组件 fold 682 → 12 ms；与其它 fold 共同使 91k 首行 −56%（MEASUREMENTS §2.4.10） |
+| 读取 | `fastTitleInput`（0.3） | 组件 296 → 10 ms；状态逐字节相等（MEASUREMENTS §2.4.10） |
 | 驻留 | `memoryBudget` | 只读稳态随预算收紧；Web live Agent 不在预算内（MEASUREMENTS §2.4） |
 | 渲染 | `clientContainment`（浏览器侧） | 批量翻页阻塞约减半（RENDER-ANALYSIS §7） |
 | 渲染 | `renderTiming`（诊断） | 首行/稳定/长任务 + 服务端每页耗时与字节 |
@@ -115,7 +118,7 @@ v1.9.0 及之前的一个真实 bug：**打开 `backfillOnBoot` 不会补跑扫�
 **从未被调用**（实测 `stats.forks = 0`）。直测（`debugApi` 暴露的 `debug.fork`）
 仍有收益，量级见 MEASUREMENTS §1.4。
 
-**0.3 退役**：`SessionStore.fork` 与其协议在 0.3.0-alpha.1 中消失；fork 迁到
+**0.3 退役**：`SessionStore.fork` 与其协议在 0.3.0-alpha.1 中消失（rc.1 相同）；fork 迁到
 `SessionData.fork(childId, options)`（异步、数据层），新的 fork seed 通过
 `buildForkSeed` 复用冻结前缀。插件不再安装该补丁，`stats.patches.zeroCopyFork`
 为 `retired`。
@@ -177,6 +180,43 @@ MEASUREMENTS §1.2–§1.3。
 另外，0.2 路径下 `init` 必须返回**新的**可变状态——上游 `init` 返回模块级共享的
 `EMPTY_OUTLINE` 常量，原地改它会污染所有会话。0.3 的 `buildCell` 直接使用线性
 fold 新建的状态，不经过上游 `init`。
+
+### 3.3.1 messageFeedback 折叠加速（0.3）
+
+**patch 什么**：只替换 `sessionData.states.buildCell` 的 `messageFeedback` 分支；
+live `def.apply` 保持上游。
+
+**为什么**：上游对每条 append 的 `assistant/message` 做
+`state.targets.includes(id)` 再 `[...state.targets, id]`，两者都是 O(n)，长会话
+累积成 O(n²)。rc.1 的 91k 会话 profile 里这项 self time **911 ms**，是日志解码
+之后最大的单项。冷 buildCell 改用 `Set` 去重 + 一次 push；其余事件
+（feedback put/delete）仍委托上游 `def.apply`，zod 校验与 items 顺序不变。
+
+**等价性与收益**：与 turnOutline 相同的运行时探针（append / 重复 / replacement /
+feedback put·delete / 其他会话），失败则 `inactive`；完整复测组件 **681.8 → 11.8 ms**
+（§2.4.10），与 turnOutline / titleInput 共同把 91k 冷读 5.48 → 3.33 s、Web 首行
+8.81 → 3.88 s，返回字节完全相同。
+
+### 3.3.2 titleInput 清洗 fast path（0.3）
+
+**patch 什么**：只替换 `sessionData.states.buildCell` 的 `titleInput` 分支；
+live `def.apply` 保持上游。
+
+**为什么**：上游对每条 `user/message` 调 `extractTextContent` + 5 组全局正则
+（OSC/CSI/ESC/control/directional）+ 空白压缩。长会话 11,376 条 4 KB 消息 =
+4,550 万字符，实测 296.2 ms（§2.4.10）；其中 0 条含控制字符。
+
+**做什么**：第一条 eligible 消息照常用本地 `textOf()` 拼接并保存原始 text；
+之后逐 text block 用码点状态机找第一个“清洗后仍会保留的非空白字符”：
+遇到控制/ESC/方向字符就整条委托上游 `def.apply`。正常消息第一个码点即命中，
+不再拼接全文。`first/count/lastSeq` 与上游逐字节相等。
+
+**注册时机**：`titleInput` 由 `dsh-session-title` 的 Service.init 注册，可能晚于
+插件安装；因此 wrapper 在第一次真正构建时对传入的 def 跑等价探针，失败则
+`inactive` 并永久交回上游。
+
+**收益**：完整复测组件 **296.2 → 10.0 ms**（§2.4.10）；与另两个 fast fold
+共同把 91k 冷读 5.48 → 3.33 s、Web 首行 8.81 → 3.88 s。定向 A/B 见 §2.4.9。
 
 ### 3.4 事件缓存字节预算
 
@@ -391,6 +431,8 @@ lib/patch-target.js       方法替换样板：resolveMethod / wrapMethod / sour
 lib/patches/zero-copy-fork.js      零拷贝 fork
 lib/patches/chunked-materialize.js 分片 materialize
 lib/fast-turn-outline.js           turnOutline 折叠加速
+lib/fast-message-feedback.js       messageFeedback 折叠加速（0.3）
+lib/fast-title-input.js            titleInput 清洗 fast path（0.3）
 lib/memory-budget.js               事件缓存字节预算
 lib/render-timing.js               渲染链路计时（服务端分页/投影 + 浏览器样本）
 lib/history-budget.js              首屏消息上限与单页字节上限（默认关）
