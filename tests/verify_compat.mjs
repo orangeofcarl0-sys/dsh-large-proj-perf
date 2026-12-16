@@ -24,7 +24,7 @@ const require = createRequire(import.meta.url)
 const sessionEntry = require.resolve('@deepseek-ai/dsh-session/package.json')
 const dshRoot = join(dirname(sessionEntry), '..', '..', '..')
 const dshPkg = JSON.parse(readFileSync(join(dshRoot, 'package.json'), 'utf8'))
-const KNOWN_VERSIONS = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2']
+const KNOWN_VERSIONS = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']
 console.log(`dsh version: ${dshPkg.version} (root: ${dshRoot})`)
 if (!KNOWN_VERSIONS.includes(dshPkg.version)) {
   warn(`dsh ${dshPkg.version} not in known list ${KNOWN_VERSIONS.join('/')}`, 'verify compatibility manually')

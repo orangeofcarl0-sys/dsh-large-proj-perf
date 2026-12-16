@@ -20,6 +20,24 @@
 
 （下次发布的变更）
 
+### dsh 0.3.0-rc.3 复核（2026-12-16）
+
+- `0.3.0-rc.3` 登记进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`。全部 378 个官方包
+  rc.2 → rc.3 源码比对：插件作用点（`dsh-session` / `dsh-session-data` /
+  `dsh-session-persistence-jsonl` / `dsh-session-query` / `dsh-session-turn-outline` /
+  `dsh-message-feedback` / `dsh-session-title` / `dsh-settings` 等）无改动。
+- 上游变化集中在用户问题/审批与 CUA 链路：用户问题支持 Host 端 `timeoutMs`
+  阻塞超时与客户端倒计时/`holdTimeout`；审批卡增加自动拒绝倒计时；CUA 增加
+  first-use 提示、审批超时（`approvalTimeoutMs` 默认 30 s）、默认启用
+  `enabled: true` / `offerSkill: true`、指针 overlay（`app-cast.overlay` keyed
+  slot + `appCastOverlays` 服务）；工具注册 root 支持 `allow` 过滤；
+  `working-directory-context` 增加 `required` 配置并用于 chat preset（仅
+  `web_search` / `web_fetch`）；其余为文档清理与 `app-cast` 展示改动。
+- 基础验证：`npm test` 17/17 套件、424 条断言全绿；隔离 0.3.0-rc.3 profile 真实
+  进程启动无报错，`stats.get` 中 `fastTurnOutline` / `fastMessageFeedback` /
+  `memoryBudget` / `chunkedMaterialize` 为 active（`fastTitleInput` 按设计在首次
+  build 前为 inactive）。
+
 ## [2.0.0] — 2026-12-15
 
 > 稳定版：MAJOR 2.0（仅支持 dsh 0.3），包含 2.0.0-dev.1 与 2.0.0-dev.2 的全部
