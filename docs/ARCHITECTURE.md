@@ -236,5 +236,5 @@ tools/                    开发者脚本，不随包发布
 | 包 | 声明位置 | 理由 |
 |---|---|---|
 | `@deepseek-ai/cordis` | `peerDependencies`（`^4.1.0`） | 宿主提供的单例运行时 |
-| `@deepseek-ai/schemastery` | `dependencies`（`^3.19.0`） | `lib/config.js` 顶层 `await import()`，用于 `Config` schema 与配置校验 |
+| `@deepseek-ai/schemastery` | `peerDependencies`（`^3.20.0-alpha.4`，optional）+ `devDependencies` | 宿主运行期提供的共享包；`lib/config.js` 顶层 `await import()` 用于 `Config` schema。**不能写进 `dependencies`**：profile 的 pnpm hoisted 安装会生成副本（含 `cosmokit`）遮蔽宿主（shadow） |
 | `@deepseek-ai/dsh` / `@deepseek-ai/dsh-session` | `peerDependencies`（`>=0.3.0-alpha.1 <0.4.0-0`，可选） | 宿主门禁读 `engines.dsh`，peer 范围保持一致 |

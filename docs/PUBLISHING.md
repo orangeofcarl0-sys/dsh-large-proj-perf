@@ -16,16 +16,23 @@
 | `files` | 白名单：`lib`、`scripts`、`docs/*.md`、`docs/assets`、`locale/*.json`、`icon.svg`、`cordis.patch.yml`、`README.md`、`CHANGELOG.md`、`LICENSE` | 避免发布测试、开发产物与 `docs/runtime-report` 历史归档 |
 | `engines.node` | `>=22.15.0` | 依赖 `node:zlib` 的 zstd 接口 |
 | `engines.dsh` | `>=0.3.0-alpha.1 <0.4.0-0` | dsh 0.2.1+ 的加载门禁只读此项；2.0 只支持 0.3 |
-| `peerDependencies` | dsh 范围与 `engines.dsh` 一致；`@deepseek-ai/cordis` 用 `^4.1.0` | 0.2.0 及之前的门禁读 dsh 项；cordis 是宿主单例 |
-| `dependencies` | 运行期真实 import 的第三方包（如 `schemastery`） | 漏声明会导致能力静默降级而非报错 |
+| `peerDependencies` | dsh 范围与 `engines.dsh` 一致；`@deepseek-ai/cordis` 用 `^4.1.0`；`@deepseek-ai/schemastery` 用 `^3.20.0-alpha.4`（optional，同时在 `devDependencies` 镜像） | 0.2.0 及之前的门禁读 dsh 项；宿主共享包由 runtime resolution 提供，不装副本 |
+| `dependencies` | 运行期真实 import 的独立第三方包（当前无）；**不要放 `@deepseek-ai/*`** | 漏声明会导致能力静默降级；写进 dependencies 会被 pnpm 实体安装进 profile 根，遮蔽宿主（`undo_doctor` shadow） |
 | `dsh.bundle.patch` | `./cordis.patch.yml` | dsh 加载插件的必需声明 |
 | `icon` + `locale/*.json` | 双语标题、描述、图标 | 插件管理器的展示元数据 |
 | `scripts.prepublishOnly` | `npm test` | 发布前强制跑全套测试 |
 
 声明 `files` 白名单后，npm 只自动附带 `package.json`、`README*`、`LICENSE*` 与
 `main` 指向的文件。`CHANGELOG.md`、`docs/` 必须显式列入白名单才会发布。
+
 `tests/`、`tools/` 不在白名单内，因此不会发布——这是有意的：`tests/` 需要 junction
 到全局 dsh，对终端用户无意义。
+
+`@deepseek-ai/*` 宿主共享包（`dsh`、`dsh-session`、`cordis`、`schemastery`）只声明在
+`peerDependencies`（可选的在 `devDependencies` 镜像），**不得写进 `dependencies`**：
+dsh profile 用 pnpm hoisted 链接器安装，依赖会被实体安装到 profile 根
+`node_modules/@deepseek-ai/*`（`schemastery` 还会带上传递依赖 `cosmokit`），在模块
+解析序上比宿主自带副本更近，`undo_doctor` 会判为 shadow。
 
 ## 发布前检查清单
 

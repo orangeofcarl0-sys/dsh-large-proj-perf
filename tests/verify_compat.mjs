@@ -183,11 +183,16 @@ if (gate !== null && typeof gate.readPluginMeta === 'function') {
       && typeof meta.icon === 'string' && meta.icon.startsWith('data:image/'),
     meta?.error ?? `title.en=${meta?.title?.en ?? 'MISSING'}`)
 }
-check('plugin manifest: declares schemastery (runtime import in config.js)',
-  typeof pluginPkg.dependencies?.['@deepseek-ai/schemastery'] === 'string')
+check('plugin manifest: schemastery is optional peer + devDependency (host-resolved)',
+  typeof pluginPkg.peerDependencies?.['@deepseek-ai/schemastery'] === 'string'
+    && pluginPkg.peerDependenciesMeta?.['@deepseek-ai/schemastery']?.optional === true
+    && typeof pluginPkg.devDependencies?.['@deepseek-ai/schemastery'] === 'string'
+    && pluginPkg.dependencies?.['@deepseek-ai/schemastery'] === undefined)
 check('plugin manifest: cordis declared as peer (host singleton)',
   typeof pluginPkg.peerDependencies?.['@deepseek-ai/cordis'] === 'string'
     && pluginPkg.dependencies?.['@deepseek-ai/cordis'] === undefined)
+check('plugin manifest: no @deepseek-ai/* copies under dependencies (profile shadow)',
+  Object.keys(pluginPkg.dependencies ?? {}).every((name) => !name.startsWith('@deepseek-ai/')))
 
 // ---- SettingsForms 桥接契约 ----
 const configSrc = readFileSync(new URL('../lib/config.js', import.meta.url), 'utf8')

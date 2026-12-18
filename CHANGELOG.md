@@ -18,7 +18,23 @@
 
 ## [Unreleased]
 
-（下次发布的变更）
+### Fixed
+
+- **`@deepseek-ai/schemastery` 从 `dependencies` 移到 `peerDependencies`
+  （`^3.20.0-alpha.4`，`peerDependenciesMeta.optional`）+ `devDependencies`**
+  （issue #1）。此前写在 `dependencies` 里，dsh profile 的 pnpm hoisted 安装会在
+  根 `node_modules/@deepseek-ai/` 实体安装 `schemastery` 及其传递依赖 `cosmokit`，
+  解析序上优先于宿主自带副本，遮蔽宿主版本（Desktop 0.2.2-rc.5 宿主 3.19.0 /
+  1.9.0，profile 副本 3.20.x / 1.10.x，`undo_doctor` 报 shadow）。改为 peer 声明后
+  由 dsh 的 runtime resolution 提供宿主副本，linked checkout 同样生效。
+  隔离 0.3.0-rc.3 profile 实测：`dsh plugin add` 只装插件本身（`+1` 包），profile
+  `node_modules` 无 `@deepseek-ai/*` 副本；file 安装与 link 安装（link 目标无
+  `node_modules`）真实启动均加载插件、`Config` schema 经宿主 schemastery 解析，
+  `config.set` 经 SettingsForms 持久化（`ns: large-proj-perf`，写入 profile
+  `cordis.patch.yml`）。`verify_compat` 登记该清单约束并禁止 `dependencies` 出现
+  `@deepseek-ai/*`。注：2.0.1 的 `engines.dsh` 要求 `>=0.3.0-alpha.1`，在 Desktop
+  0.2.2-rc.5 上插件本会被门禁跳过；但 profile 副本遮蔽是安装布局问题，与插件是否
+  激活无关。
 
 ## [2.0.1] — 2026-12-16
 

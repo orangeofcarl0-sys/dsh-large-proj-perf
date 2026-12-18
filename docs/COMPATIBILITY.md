@@ -68,8 +68,13 @@
 
 - `engines.node >= 22.15.0`（`node:zlib` zstd 接口）。
 - `engines.dsh >=0.3.0-alpha.1 <0.4.0-0`；`peerDependencies` 的 dsh 范围与之一致。
-- `@deepseek-ai/cordis` 是宿主单例，放 `peerDependencies`（`^4.1.0`）；
-  `@deepseek-ai/schemastery` 是运行期 import 的依赖，放 `dependencies`。
+- `@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 是宿主运行期提供的共享包，放
+  `peerDependencies`（`cordis ^4.1.0`；`schemastery ^3.20.0-alpha.4`，并标
+  `peerDependenciesMeta.optional`、在 `devDependencies` 镜像供独立测试）。
+  **不要写进 `dependencies`**：dsh profile 用 pnpm hoisted 链接器安装，依赖里的
+  `@deepseek-ai/*` 会在 profile 根生成物理副本（连带传递依赖 `@deepseek-ai/cosmokit`），
+  解析序上比宿主自带副本更近，遮蔽宿主版本（`undo_doctor` 报 shadow）；peer 位置由
+  dsh 的 runtime resolution 指向宿主副本，linked checkout 同样生效。
 - `dsh.bundle.patch` 指向 `./cordis.patch.yml`；`dsh.client.platform = "web"`；
   `exports["./client"]` 指向 `lib/client.js`（文件缺失会导致 clientModules 启动失败）。
 - `locale/en.json` / `locale/zh.json` 是双语展示元数据，`tests/verify_docs.mjs`
