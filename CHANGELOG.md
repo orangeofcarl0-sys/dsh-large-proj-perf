@@ -18,6 +18,13 @@
 
 ## [Unreleased]
 
+（下次发布的变更）
+
+## [2.0.2] — 2026-12-18
+
+> 稳定版 PATCH：修复 `@deepseek-ai/schemastery` 依赖声明导致的 dsh profile 副本
+> 遮蔽宿主（`undo_doctor` shadow，issue #1）；无运行时能力/API 变化。
+
 ### Fixed
 
 - **`@deepseek-ai/schemastery` 从 `dependencies` 移到 `peerDependencies`
