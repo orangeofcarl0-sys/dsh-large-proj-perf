@@ -18,7 +18,18 @@
 
 ## [Unreleased]
 
-（下次发布的变更）
+### Changed
+
+- **基础测试从「装上不报错」加强为「证明真的生效」**。`tests/e2e_dsh030.mjs`
+  现在挂载真实上游 `turnOutline` / `messageFeedback` / `titleInput` projection
+  def：除了与真实 `buildCell` 的输出逐字节等对外，还断言插件 fold 的真实耗时
+  显著低于上游（探针失败或运行期退回上游时仍会得到相等输出，但会在耗时断言
+  上失败）；memory-budget 改为通过真实 `SessionQueryEngine._observations` 的
+  `store`/`evictPastCapacity` 与真实 `JsonlSessionPersistence.requireStoredLog`
+  →`decodeStoredLog` 触发，断言真实观测缓存与 `coldLogMemo` 被字节预算裁剪
+  （`coldLogMemo` 从上游容量 2 条裁到 1 条）；backfill 额外断言折叠了真实
+  projection def。`test_client_bundle` 增加注入 CSS 规则内容（`content-visibility`、
+  `nth-child(n+31)`）与 80/81 行阈值断言。断言总数 425 → 442。
 
 ## [2.0.3] — 2026-12-24
 

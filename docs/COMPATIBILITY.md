@@ -61,8 +61,10 @@
 - 真实 0.3 JSONL materialize（60k 事件）：原生 2 帧 → 分片 3 帧，逐帧解压字节完全
   一致。
 - 测试：`verify_compat` 只读 0.3 上游源码；`e2e_dsh030` 用真实
-  SessionDataService / SessionProjectionRegistry / jsonl 后端验证行为；运行器把
-  SKIP 单独统计，不计作 PASS。
+  SessionDataService / SessionProjectionRegistry / 三个真实 projection 插件 /
+  SessionQueryEngine / jsonl 后端验证行为与生效性（fast fold 对真实上游的耗时
+  断言、观测缓存与 `coldLogMemo` 被字节预算真实裁剪、分片帧数、backfill 写入
+  真实 cache 行）；运行器把 SKIP 单独统计，不计作 PASS。
 
 ## 插件清单规范
 

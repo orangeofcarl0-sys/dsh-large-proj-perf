@@ -296,12 +296,44 @@ function createHarness({ config, fetch: customFetch }) {
 
   check('off+containment: style stays injected', h.state.styleEl !== null && h.state.styleEl.parentNode !== null)
   check('off+containment: dense attribute applied', flow.getAttribute('data-dsh-perf-dense') !== null)
+  const css = h.state.styleEl.textContent
+  check('off+containment: CSS targets offscreen rows after row 30',
+    css.includes('[data-slot="conversation.chat.flow"][data-dsh-perf-dense] > [data-chat-flow-key]:nth-child(n+31)'),
+    JSON.stringify(css))
+  check('off+containment: CSS carries content-visibility and intrinsic size',
+    css.includes('content-visibility: auto') && css.includes('contain-intrinsic-size: auto 120px'))
   // 配置确认 renderTiming=false 后诊断设施从未创建；containment 的 observer 仍连接。
   const containmentObserver = h.state.observers.find((observer) => observer.options?.attributes !== true)
   const windowObserver = h.state.observers.find((observer) => observer.options?.attributes === true)
   check('off+containment: containment observer stays connected', containmentObserver?.disconnected === false)
   check('off+containment: no window observer created for timing off', windowObserver === undefined)
   check('off+containment: window listeners still removed', h.windowListenerCount() === 0, String(h.windowListenerCount()))
+}
+
+// ---- 2c. containment 阈值：80 行不触发，81 行动态触发 ----
+{
+  const h = createHarness({ config: { renderTiming: false, clientContainment: true } })
+  const flow = makeElement('div')
+  flow.setAttribute('data-slot', 'conversation.chat.flow')
+  for (let i = 0; i < 80; i++) {
+    const row = makeElement('div')
+    row.setAttribute('data-chat-flow-key', 'k' + i)
+    flow.appendChild(row)
+  }
+  h.state.flows.push(flow)
+  h.attach(h.makeRemote())
+  h.apply()
+  await settle()
+  check('containment threshold: exactly 80 rows stays normal', flow.getAttribute('data-dsh-perf-dense') === null)
+
+  const extra = makeElement('div')
+  extra.setAttribute('data-chat-flow-key', 'k80')
+  flow.appendChild(extra)
+  const observer = h.state.observers.find((item) => item.options?.childList === true && item.options?.subtree === true)
+  observer?.callback()
+  await new Promise((resolve) => setTimeout(resolve, 260))
+  check('containment threshold: 81 rows becomes dense after observer', flow.getAttribute('data-dsh-perf-dense') !== null)
+  h.dispatchWindow('pagehide')
 }
 
 // ---- 3. config 开启：包裹 → stop 还原 ----

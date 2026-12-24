@@ -299,9 +299,11 @@ npm test
 ```
 
 测试分三层：`verify_compat` 对真实安装的 dsh 源码做特征断言并实算版本门禁；
-`e2e_dsh030` 用真实 0.3 组件（SessionDataService / SessionProjectionRegistry /
-jsonl 后端）验证补丁装上后的行为；其余套件覆盖逻辑与边界。运行器把 `SKIP` 单独
-统计，不会把跳过的套件算作 PASS。
+`e2e_dsh030` 用真实 0.3 组件（三个真实 projection 插件、SessionQueryEngine、
+jsonl 后端）验证补丁不只是装上且结果等价，还**真的产生效果**——fast fold
+相对真实上游的耗时断言（探针失败退回上游会失败）、真实缓存条目被字节预算裁剪、
+分片帧数增加、backfill 写入真实 cache 行；其余套件覆盖逻辑与边界。运行器把
+`SKIP` 单独统计，不会把跳过的套件算作 PASS。
 
 **版本号只在发布时决定**：开发轮次的变更先记入 `CHANGELOG.md` 的 `[Unreleased]`，
 不逐次改 `package.json`。选号规则与发布清单见
