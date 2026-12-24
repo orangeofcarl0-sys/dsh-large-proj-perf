@@ -20,6 +20,54 @@
 
 （下次发布的变更）
 
+## [2.0.3] — 2026-12-24
+
+> 稳定版 PATCH：仅把已验证的 dsh 版本清单扩展到 `0.3.0-rc.5`（上游热路径未变，
+> 无运行时行为改动）。按修订后的 VERSIONING §4.1 例外完成等价验证（作用点源码
+> 比对、`npm test` 全绿、真实进程冒烟通过）后发布并移动 `latest`。
+
+### dsh 0.3.0-rc.5 复核（2026-12-24）
+
+- `0.3.0-rc.5` 登记进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`。本机由 rc.3 直接
+  升级到 rc.5（未单独安装 rc.4）；对全部 377 个 rc 版本嵌套包与顶层
+  `@deepseek-ai/dsh` 做 rc.3 → rc.5 全量 tarball 逐文件比对（757 个 tarball，
+  130.7 MB），覆盖 rc.4 变更。10 个独立版本包（cordis 4.2.1、cordis-plugin-*、
+  cosmokit 1.10.1、schemastery 3.20.1、libreoffice-kit 0.2.5 / win32-x64 0.2.4、
+  node-addon-system 0.1.2）版本未变。
+- 377 个嵌套包中 366 个仅 `package.json` 版本/依赖版本号变化；顶层 dsh 仅
+  `package.json` 版本与依赖版本号变化，`src`/`lib` 逐字节一致。11 个有实质文件
+  变化：
+  - `dsh-tool-bash` / `dsh-tool-pwsh`：`description` 从执行参数 schema 的
+    `required` 移到模型 schema 层（`defineTool` 不再 `required: true`，返回时
+    `parameters.required: ['description', 'command']`）；执行校验改为
+    `args.description?.trim().length === 0`，允许省略 `description`；
+    `presentBashCall` / `presentPwshCall` 在省略时不再输出 `description` /
+    `content`；README 同步。
+  - `dsh-client-ui-tool`：terminal card model 适配省略 `description` 的 shell
+    调用（结果 `meta.cwd` 为绝对路径时按一次性命令展示）；新增
+    `PROMOTED_MARKER` 识别 `[still running after …ms; moved to background job …]`
+    并归为无退出状态的 generic 输出；`isSpilledShellCall` 重命名为
+    `isStatuslessShellCall`，`bash-sample.tsx` 同步；README 同步。
+  - `dsh-cua-windows`：原生 helper 重建（`cua-helper.json` 版本/commit/hash 与
+    `dsh-cua-windows.exe`、`CuaProtocol.dll`、Json/WindowsAPICodePack 等 DLL 变更；
+    无 JS 源码变化）。
+  - `dsh-client-modules`：仅构建 commit 常量 `4dc8703` → `2166715`。
+  - `dsh-exec-host`：`lib/daemon.js` 仅头部版本字符串变化。
+  - `dsh-client-ui-connectors` / `dsh-client-ui-settings-account` /
+    `dsh-client-ui-settings-general` / `dsh-client-ui-sidebar` / `dsh-timeline`：
+    仅内嵌版本字符串（sidebar 含 build commit）变化，无行为改动。
+- 插件作用点全部未变：`dsh-session` / `dsh-session-store` / `dsh-session-data` /
+  `dsh-session-persistence` / `dsh-session-persistence-jsonl` /
+  `dsh-session-projection` / `dsh-session-projection-cache` / `dsh-session-query` /
+  `dsh-session-turn-outline` / `dsh-message-feedback` / `dsh-session-title` /
+  `dsh-settings` / `dsh-app-boot` / `dsh-web-app` / `dsh-base` /
+  `dsh-api-session-controller` / `dsh-client-ui-chat` / `dsh-agent-loop` /
+  `dsh-api-gateway` / `dsh-client-ui-settings` / `dsh-host-webserver` 等均无改动。
+- 基础验证：`npm test` 17/17 套件、425 条断言全绿（`verify_compat` 70 断言）；
+  隔离 0.3.0-rc.5 profile 真实进程启动无报错，`stats.get` 中 `fastTurnOutline` /
+  `fastMessageFeedback` / `memoryBudget` / `chunkedMaterialize` 为 active，
+  `fastTitleInput` 按设计在首次 build 前为 inactive。
+
 ## [2.0.2] — 2026-12-18
 
 > 稳定版 PATCH：修复 `@deepseek-ai/schemastery` 依赖声明导致的 dsh profile 副本
