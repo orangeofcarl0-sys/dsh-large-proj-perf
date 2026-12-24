@@ -164,6 +164,73 @@ function makeHarness({ entries, cache, sessionsRoot, live = new Set(), config = 
   }
 }
 
+// ---- sessions 根解析：dshHomePath('sessions') 优先，其次 DSH_HOME，再 ~/.dsh ----
+{
+  const homeRoot = mkdtempSync(join(tmpdir(), 'dsh-bf-home-'))
+  const wrongHome = mkdtempSync(join(tmpdir(), 'dsh-bf-wrong-'))
+  const prevDshHome = process.env.DSH_HOME
+  try {
+    const writePlain = (root, id) => {
+      const dir = join(root, 'sessions', '--C-test--', id)
+      mkdirSync(dir, { recursive: true })
+      const header = { type: 'session', version: 4, id, createdAt: 9, isSeeded: false, delegationDepth: 0 }
+      writeFileSync(join(dir, 'session.v4.jsonl'), [header, { type: 'step/start', seq: 0, time: 1, data: {} }].map((x) => JSON.stringify(x)).join('\n') + '\n')
+    }
+    writePlain(homeRoot, 'session-home-ok')
+    writePlain(homeRoot, 'session-env-ok')
+
+    const makeCustom = (ctxGet) => {
+      const cache = makeCache()
+      const stats = { backfilled: 0, backfillSkipped: 0, backfill: [] }
+      const logs = []
+      const ctx = { get: ctxGet, sessions: { get: () => undefined } }
+      const deps = {
+        ctx,
+        config: { chunkSize: 5000, keepRecent: 50, backfillOnBoot: true, backfillMaxSessions: 8, backfillMinBytes: 1, backfillMaxBytes: 33554432 },
+        stats,
+        log: (...a) => logs.push(a.join(' ')),
+        logErr: (...a) => logs.push('ERR ' + a.join(' ')),
+        safeGet: (c, name) => c.get(name),
+        sessionLogOffset: (v) => v,
+        cacheIdentityOf: identityOf,
+        yieldLoop: () => Promise.resolve(),
+      }
+      return { cache, stats, logs, deps }
+    }
+
+    // dshHomePath 服务优先于（错误的）DSH_HOME 环境变量
+    process.env.DSH_HOME = wrongHome
+    const entries = new Map([['counter', makeUnit()]])
+    const viaService = makeCustom((name) => {
+      if (name === 'sessionData') return { states: { entries } }
+      if (name === 'sessionProjectionCache') return viaService.cache
+      if (name === 'dshHomePath') return (...segments) => join(homeRoot, ...segments)
+      return undefined
+    })
+    await createBackfill(viaService.deps).backfillColdSessions()
+    check('sessions root: prefers dshHomePath("sessions") over env',
+      viaService.cache.records.has('session-home-ok') && viaService.stats.backfilled === 2,
+      viaService.logs.join(' | '))
+
+    // 无 dshHomePath 时，DSH_HOME 指向的 home 根下的 sessions/
+    process.env.DSH_HOME = homeRoot
+    const viaEnv = makeCustom((name) => {
+      if (name === 'sessionData') return { states: { entries } }
+      if (name === 'sessionProjectionCache') return viaEnv.cache
+      return undefined
+    })
+    await createBackfill(viaEnv.deps).backfillColdSessions()
+    check('sessions root: falls back to $DSH_HOME/sessions',
+      viaEnv.cache.records.has('session-home-ok') && viaEnv.stats.backfilled === 2,
+      viaEnv.logs.join(' | '))
+  } finally {
+    if (prevDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevDshHome
+    rmSync(homeRoot, { recursive: true, force: true })
+    rmSync(wrongHome, { recursive: true, force: true })
+  }
+}
+
 // ---- schedule(delay) 调度并标记 fired ----
 {
   const h = makeHarness({ entries: new Map(), cache: makeCache(), sessionsRoot: '' })

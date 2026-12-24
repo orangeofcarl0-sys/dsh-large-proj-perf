@@ -18,6 +18,68 @@
 
 ## [Unreleased]
 
+### dsh 0.4.0-alpha.1 复核（2026-12-24）
+
+- 支持范围扩展到 `0.4.0-alpha.1`：`engines.dsh` 与 dsh peer 从
+  `>=0.3.0-alpha.1 <0.4.0-0` 放宽为 `>=0.3.0-alpha.1 <0.5.0-0`（继续支持 0.3；
+  0.4.0-alpha.1 被门禁接受，0.5.x 仍被拒绝）；`KNOWN_DSH_VERSIONS` 与
+  `verify_compat` 登记 `0.4.0-alpha.1`。
+- 宿主共享包 peer 范围补上 0.4 的预发布版本：`@deepseek-ai/cordis` →
+  `^4.1.0 || ^4.2.2-alpha.3`，`@deepseek-ai/schemastery`（含 devDependency）→
+  `^3.20.0-alpha.4 || ^3.20.2-alpha.3`；`verify_compat` 新增严格 semver 校验，
+  断言 peer 范围覆盖当前安装的宿主版本。
+- `renderTiming` 的投影计时点从已标为 deprecated 的
+  `sessionProjections.snapshot` 改为 `getProjections`（0.3/0.4 的真实主入口；0.4
+  的 snapshot/snapshotData 仅委托给它，包装 getProjections 同时覆盖且只计一次；
+  缺少 getProjections 时才回退包装 snapshot）。统计字段与补丁状态形状不变。
+- 上游全量比对（rc.5 → 0.4.0-alpha.1）：顶部 `@deepseek-ai/dsh` 与全部嵌套包
+  （375 个 `0.4.0-alpha.1` + 10 个独立版本包；新增 6 个包、移除 8 个包），并核对
+  `docs/upgrade-guide/v0.4.0-alpha.1` 全部升级指南。`dsh-base` / `dsh-web-app`
+  增删若干默认行（auxiliary-model、session-environment、ui-code-viewer；移除
+  workflow / Ralph 相关行），`dsh-app-boot` 启动必需项新增 `credentials`；cordis
+  4.2.2-alpha.3 把 associated service key 改用 `:`（旧 `.` 暂时静默归一化）、
+  `ctx.on/once` 第三参数改为 EventOptions 对象（不再接受布尔简写）。插件使用的
+  服务/事件名与两参数监听不受影响。
+- 插件作用点核对：`dsh-session-data` 的 `states.entries` / `buildCell` 无逻辑变化
+  （仅 fork 取消信号）；`dsh-session-query` lib 逐字节相同；
+  `dsh-session-projection` / `dsh-session-projection-cache` /
+  `dsh-session-turn-outline` 仅注释差异；`dsh-message-feedback` /
+  `dsh-session-title` / `dsh-settings` lib 逐字节相同；
+  `dsh-session-persistence-jsonl` 的 `encodeMaterialization` / `decodeStoredLog` /
+  `memoizeStoredLog` / `coldLogMemo` 无逻辑变化（新增删除预留与 fork 前缀读取）；
+  `dsh-client-ui-chat` 的 `ChatFlow` / `ChatGroupSeat`（`data-chat-flow-key`）与
+  `conversation.chat.flow` 槽位未变，`client-modules` 的注册协议与校验未变，
+  `host-webserver.register` 未变。
+- 测试：`npm test` 17 套件、453 断言全绿（`verify_compat` 73 断言）；
+  `e2e_dsh030` 在真实 0.4.0-alpha.1 上游组件上验证三个 fast fold 输出一致且耗时
+  显著低于上游、真实缓存裁剪与真实 jsonl 分片。
+- 真实进程冒烟（隔离 0.4 profile，`F:/dsh-rt/040-smoke`）：0.4.0-alpha.1 门禁放行；
+  启动后 `chunkedMaterialize` / `fastTurnOutline` / `fastMessageFeedback` /
+  `memoryBudget` / `renderTiming` / `renderTimingSend` 为 active，
+  `fastTitleInput` 在首次冷读 `buildCell` 后由 inactive 转 active。经真实 RPC 冷读
+  80 事件 fixture（`session/events` 返回 78 records / `hasMore`，`session/projections`
+  返回 25 个投影键），`renderTiming` 的 `getProjections` 计时点实际命中
+  （`snapshotCount=1`、`lastUnits=25`）并记录分页页。`config.set` 返回
+  `settingsPersistence.persisted=true`（`ns=large-proj-perf`）与
+  `restartRequired=["maxInitialMessages"]`；重启后 `chunkSize=4321` /
+  `maxInitialMessages=200` 生效（`historyBudget` 转 active），验证 0.4
+  SettingsForms 持久化与配置桥接。`backfillOnBoot` 真实进程补行成功：
+  `backfilled=1`（80 事件）并写出 `storages/session_projcache/sessions/session-probe-long.json`。
+  headless Chrome 加载真实页面：插件 client bundle
+  出现在 `__DSH_BOOT__` 图、`window.__dshPerfClient=true`、`window.__dshPerf`
+  可用、containment CSS 已注入、`streamsAvailable=true`、`highlighterReason=null`、无 console error。
+
+### Fixed
+
+- **`backfillOnBoot` 的 sessions 根解析**：优先调用 app-boot 在根上下文提供的
+  `dshHomePath('sessions')`（与 `session-persistence-jsonl` 的 `root` 同源），其次
+  兼容旧的 `dshHomePaths` 服务替身，再回退 `$DSH_HOME/sessions` /
+  `~/.dsh/sessions`。此前只查不存在的 `dshHomePaths` 服务，且 `DSH_HOME` 被误拼成
+  `$DSH_HOME/.dsh/sessions`，导致设置了自定义 `DSH_HOME` 时补行扫不到会话目录；隔离
+  0.4 真实进程冒烟发现并修复。`verify_compat` 增加 app-boot `dshHomePath` /
+  base patch `dshHomePath('sessions')` 契约断言，`test_backfill` 覆盖服务优先与
+  `DSH_HOME` 回退。
+
 ### Changed
 
 - **基础测试从「装上不报错」加强为「证明真的生效」**。`tests/e2e_dsh030.mjs`
@@ -29,7 +91,8 @@
   →`decodeStoredLog` 触发，断言真实观测缓存与 `coldLogMemo` 被字节预算裁剪
   （`coldLogMemo` 从上游容量 2 条裁到 1 条）；backfill 额外断言折叠了真实
   projection def。`test_client_bundle` 增加注入 CSS 规则内容（`content-visibility`、
-  `nth-child(n+31)`）与 80/81 行阈值断言。断言总数 425 → 442。
+  `nth-child(n+31)`）与 80/81 行阈值断言。断言总数 425 → 442；0.4.0-alpha.1 复核
+  新增 11 条后为 453。
 
 ## [2.0.3] — 2026-12-24
 

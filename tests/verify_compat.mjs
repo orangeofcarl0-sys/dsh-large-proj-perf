@@ -1,4 +1,4 @@
-// 真实 dsh 0.3 源码特征验证：直接读取全局安装的 dsh 内部包源码，断言插件
+// 真实 dsh 0.3 / 0.4 源码特征验证：直接读取全局安装的 dsh 内部包源码，断言插件
 // 依赖的全部结构/特征标记仍然存在。mock 测试验证的是逻辑正确性，本测试
 // 验证的是「补丁能否装上」——dsh 升级后跑一次就知道哪些补丁会静默失效。
 //
@@ -24,12 +24,12 @@ const require = createRequire(import.meta.url)
 const sessionEntry = require.resolve('@deepseek-ai/dsh-session/package.json')
 const dshRoot = join(dirname(sessionEntry), '..', '..', '..')
 const dshPkg = JSON.parse(readFileSync(join(dshRoot, 'package.json'), 'utf8'))
-const KNOWN_VERSIONS = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.5']
+const KNOWN_VERSIONS = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.5', '0.4.0-alpha.1']
 console.log(`dsh version: ${dshPkg.version} (root: ${dshRoot})`)
 if (!KNOWN_VERSIONS.includes(dshPkg.version)) {
   warn(`dsh ${dshPkg.version} not in known list ${KNOWN_VERSIONS.join('/')}`, 'verify compatibility manually')
 }
-check('dsh version is 0.3.x (plugin 2.0 supports 0.3 only)', dshPkg.version.startsWith('0.3.'))
+check('dsh version is on a supported 0.3 / 0.4 line (plugin 2.0)', /^0\.[34]\./.test(dshPkg.version))
 
 const src = (pkg, file) => readFileSync(join(dshRoot, 'node_modules', '@deepseek-ai', pkg, file ?? 'lib/index.js'), 'utf8')
 
@@ -108,7 +108,10 @@ check('memory budget: observation cache reachable via _observations.cache',
   && querySrc.includes('cache = /* @__PURE__ */ new Map()'))
 check('memory budget: upstream eviction only counts entries, not bytes',
   /evictPastCapacity\(keep\)\s*\{\s*if \(this\.cache\.size <= this\.cacheCapacity\) return/.test(querySrc.replace(/\n\s*/g, ' ')))
-check('memory budget: cold log memo is entry-count bounded',
+check('backfill: app-boot provides dshHomePath; sessions root uses it',
+  src('dsh-app-boot').includes('provide("dshHomePath"')
+  && src('dsh-base', 'cordis.patch.yml').includes("dshHomePath('sessions')"))
+check('backfill: cold log memo is entry-count bounded',
   jsonlSrc.includes('COLD_LOG_MEMO_MAX_ENTRIES = 2'))
 
 // ---- 动态导出检查 ----
@@ -194,6 +197,25 @@ check('plugin manifest: cordis declared as peer (host singleton)',
 check('plugin manifest: no @deepseek-ai/* copies under dependencies (profile shadow)',
   Object.keys(pluginPkg.dependencies ?? {}).every((name) => !name.startsWith('@deepseek-ai/')))
 
+// 宿主共享包的 peer 声明必须覆盖当前安装的宿主版本（尤其 cordis / schemastery
+// 的 -alpha 版本；这里用严格 semver，不依赖加载门禁的 includePrerelease）。
+let semverHost = null
+try { semverHost = createRequire(join(dshRoot, 'package.json'))('semver') } catch { /* 缺失则跳过 */ }
+if (semverHost !== null) {
+  const hostVersion = (pkg) => JSON.parse(readFileSync(
+    join(dshRoot, 'node_modules', '@deepseek-ai', pkg, 'package.json'), 'utf8')).version
+  const cordisRange = pluginPkg.peerDependencies?.['@deepseek-ai/cordis']
+  const schemaRange = pluginPkg.peerDependencies?.['@deepseek-ai/schemastery']
+  const hostCordis = hostVersion('cordis')
+  const hostSchema = hostVersion('schemastery')
+  check('plugin contract: cordis peer range covers host cordis',
+    typeof cordisRange === 'string' && semverHost.satisfies(hostCordis, cordisRange),
+    `${hostCordis} vs ${cordisRange}`)
+  check('plugin contract: schemastery peer range covers host schemastery',
+    typeof schemaRange === 'string' && semverHost.satisfies(hostSchema, schemaRange),
+    `${hostSchema} vs ${schemaRange}`)
+}
+
 // ---- SettingsForms 桥接契约 ----
 const configSrc = readFileSync(new URL('../lib/config.js', import.meta.url), 'utf8')
 const indexSrc = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
@@ -238,8 +260,8 @@ check('render: pagination is still message-count only (no byte cap)',
   historySrc.includes('export function paginate(') && !historySrc.includes('maxPageBytes'))
 const sessionClientSrc = src('dsh-api-session-controller', 'src/client/sessions/session.ts')
 check('render: first page is still 500 messages', /HISTORY_PAGE_OPTIONS = \{ maxMessages: 500/.test(sessionClientSrc))
-check('render: projection snapshot is still synchronous (timing point is safe to wrap)',
-  /snapshot\(\s*session: Session,\s*keys\?: ProjectionKeySelection,?\s*\): ProjectionSnapshot/.test(
+check('render: projection getProjections is still synchronous (timing point is safe to wrap)',
+  /getProjections\(\s*subject: Session \| ReadonlySessionData,\s*keys\?: ProjectionKeySelection,?\s*\): ProjectionSnapshot/.test(
     src('dsh-session-projection', 'src/index.ts').replace(/\n\s*/g, ' ')))
 const journalSrc = src('dsh-api-gateway', 'src/client/journal-stream.ts')
 check('render attribution: logical streams carry a name and an opener',

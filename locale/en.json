@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Large Session Performance",
-    "description": "Performance plugin for large sessions on dsh 0.3: fast folds for the turnOutline / messageFeedback / titleInput projections, byte-budgeted event caches with content-aware estimates, offscreen-row containment in the browser (batch paging blocking 1,589 → 705 ms), chunked materialize, cold-session backfill, render-timing diagnostics, and a V8 heap-limit warning. Measured on 0.3.0-rc.1: 240k cold read 31.4 → 5.14 s, 91k Web first row 8.81 → 3.88 s."
+    "description": "Performance plugin for large sessions on dsh 0.3/0.4: fast folds for the turnOutline / messageFeedback / titleInput projections, byte-budgeted event caches with content-aware estimates, offscreen-row containment in the browser (batch paging blocking 1,589 → 705 ms), chunked materialize, cold-session backfill, render-timing diagnostics, and a V8 heap-limit warning. Measured on 0.3.0-rc.1: 240k cold read 31.4 → 5.14 s, 91k Web first row 8.81 → 3.88 s."
   }
 }

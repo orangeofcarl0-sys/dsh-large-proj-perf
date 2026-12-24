@@ -1,9 +1,9 @@
 # 架构与实现
 
-> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.3.0-rc.5** 为准（其插件作用点
-> 与 0.3.0-alpha.1 / rc.1 / rc.2 / rc.3 一致）。dsh 每升一个版本，方法名与结构都可能变化——升级后请以
+> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.4.0-alpha.1** 为准（其插件作用点
+> 与 0.3.0-alpha.1 / rc.1 / rc.2 / rc.3 / rc.5 一致）。dsh 每升一个版本，方法名与结构都可能变化——升级后请以
 > `tests/verify_compat.mjs` 的断言结果和实际 `stats.get` 为准，不要默认本文仍然
-> 成立。2.0 起只支持 dsh 0.3；0.2.2 的历史适配记录见 CHANGELOG 与 COMPATIBILITY。
+> 成立。2.0 起支持 dsh 0.3 与 0.4；0.2.2 的历史适配记录见 CHANGELOG 与 COMPATIBILITY。
 
 本文面向维护者：说明每个能力针对的具体阻塞点、如何探测宿主结构、装上之后改变了
 什么、探测失败时会发生什么，以及如何新增一个能力。
@@ -32,7 +32,7 @@
 | 渲染 | `clientContainment` | 离屏行 `content-visibility`；批量翻页阻塞约 −56%（RENDER-ANALYSIS §7） |
 | 渲染 | `renderTiming`（诊断） | 首行/稳定/长任务 + 服务端分页耗时与字节 |
 | 渲染 | `historyBudget`（默认关） | 首屏条数 / 单页字节上限 |
-| 读取 | `backfillOnBoot`（默认关） | 磁盘冷会话补写投影缓存行（0.3 `sessionData.states.entries`） |
+| 读取 | `backfillOnBoot`（默认关） | 磁盘冷会话补写投影缓存行（0.3/0.4 `sessionData.states.entries`） |
 
 ## 2. 装配契约：`deps` 与 `runtime`
 
@@ -70,7 +70,7 @@ createDeps({ ctx, config, stats, log, logErr, disposers,
 
 新增模块只拿 `deps`；确实需要晚绑定状态时登记进 `runtime`，使用时取值。
 
-### 2.2 配置与 dsh 0.3 SettingsForms
+### 2.2 配置与 dsh 0.3/0.4 SettingsForms
 
 - `lib/config.js` 的 `DEFAULT_CONFIG` / `CONFIG_MIN` / `DSH_PERF_*` 环境变量覆盖是
   配置源；`INSTALL_TIME_KEYS` 与 `CLIENT_RELOAD_KEYS` 标出不能热改的键。
@@ -90,7 +90,7 @@ createDeps({ ctx, config, stats, log, logErr, disposers,
 
 - 只包装一次 `sessionData.states.buildCell`，按 `cellDef.key` 分发到
   `turnOutline` / `messageFeedback` / `titleInput`。
-- **只改冷读 buildCell，live `def.apply` 保持上游**：0.3 的 projection change feed
+- **只改冷读 buildCell，live `def.apply` 保持上游**：0.3/0.4 的 projection change feed
   用 `wire.view(state)` 的 `Object.is` 门控；若 live apply 原地修改 `turns` 数组，
   视图引用不变，新 turn 不会推送。
 - 每个 fold 独立运行时等价探针（安装时已存在的 def 立即跑，晚注册的 `titleInput`
@@ -124,7 +124,7 @@ createDeps({ ctx, config, stats, log, logErr, disposers,
 
 ### 3.3 分片 materialize（`lib/patches/chunked-materialize.js`）
 
-- 只支持 dsh 0.3 形态：`encodeMaterialization(meta, inheritedEventCount, events)`，
+- 只支持 0.3/0.4 形态（两版一致）：`encodeMaterialization(meta, inheritedEventCount, events)`，
   签名标记校验 `const body = eventLines(events)`。
 - 头帧直接复用原方法 `original(meta, inheritedEventCount, [])`；body 每
   `materializeChunkEvents` 个事件一个 zstd frame，帧间 `yieldLoop()`。
@@ -138,15 +138,20 @@ createDeps({ ctx, config, stats, log, logErr, disposers,
 - 直读磁盘 JSONL（普通或 `.zstd` 多帧，逐帧异步解压、按 `chunkSize` 让出），
   先扫描 inherited end-seed marker 求 cut，再流式 `def.init/apply`，最后用
   `sessionProjectionCache.put(id, identity, rows)` 写缓存行。
-- `cacheIdentityOf` 与 0.3 `identityOf` 字段一致（formatVersion/createdAt/cwd/
+- `cacheIdentityOf` 与 0.3/0.4 `identityOf` 字段一致（formatVersion/createdAt/cwd/
   isSeeded/inheritedEventCount）；已有行水位 ≥ 日志末 seq 时跳过。
 - 启动延迟通过 `schedule(delayMs)` 调度，默认 `BACKFILL_DELAY_MS`（15 s），测试可
   直接调用 `backfillColdSessions()` 或传短延迟。
+- sessions 根解析：优先调用 app-boot 在根上下文提供的 `dshHomePath('sessions')`
+  （与 `session-persistence-jsonl` 的 `root` 同源），其次兼容 `dshHomePaths`
+  服务替身，最后回退 `$DSH_HOME/sessions` / `~/.dsh/sessions`。
 
 ### 3.5 渲染链路：诊断、窗口预算、客户端 containment
 
-**`lib/render-timing.js`（默认关）** 包装 `sessionProjections.snapshot`（0.3 中
-`getProjections` 的兼容入口）与 `sessionController` 的
+**`lib/render-timing.js`（默认关）** 包装 `sessionProjections.getProjections`（0.3/0.4
+的主入口；0.4 起 `snapshot` / `snapshotData` 标为 deprecated 并委托给它，因此
+直接包装 getProjections 同时覆盖两条入口且只计一次；缺少 getProjections 的旧实现
+才回退包装 `snapshot`）与 `sessionController` 的
 `webController.follow` / `historyController.events`，记录首帧耗时、事件数、
 序列化字节估计与 jump burst 聚合；`lib/ws-timing.js` 包装 `ws` 的
 `WebSocket.prototype.send` 记录 ≥64 KiB 帧的写队列/deflate 耗时。
@@ -198,7 +203,7 @@ createDeps({ ctx, config, stats, log, logErr, disposers,
 7. 新配置键进 `lib/config.js` 的 `DEFAULT_CONFIG`；数值项进 `CONFIG_MIN`；若安装期
    只读，加入 `INSTALL_TIME_KEYS` 并同步 README。
 8. 测试：`tests/verify_compat.mjs` 加上游契约断言，`tests/e2e_dsh030.mjs` 加真实
-   0.3 组件行为断言，必要时新增独立套件；跑 `npm test`。
+   0.3/0.4 组件行为断言，必要时新增独立套件；跑 `npm test`。
 9. 能测真实进程时把数字写进 [MEASUREMENTS.md](MEASUREMENTS.md) 并标明条件与边界。
 
 ## 6. 代码结构
@@ -224,9 +229,9 @@ lib/memory-budget.js      事件缓存字节预算（observation cache + coldLog
 lib/render-timing.js      渲染链路计时（服务端分页/投影 + 浏览器样本）
 lib/ws-timing.js          ws.send 写队列/deflate 计时
 lib/history-budget.js     首屏消息上限与单页字节上限（默认关）
-lib/backfill.js           冷会话补行（默认关，0.3 sessionData.states）
+lib/backfill.js           冷会话补行（默认关，0.3/0.4 sessionData.states）
 lib/client.js             浏览器端：离屏行 containment + 渲染计时采集
-lib/patches/chunked-materialize.js 分片 materialize（0.3）
+lib/patches/chunked-materialize.js 分片 materialize（0.3/0.4）
 tests/                    不随 npm 包发布
 tools/                    开发者脚本，不随包发布
 ```
@@ -235,6 +240,6 @@ tools/                    开发者脚本，不随包发布
 
 | 包 | 声明位置 | 理由 |
 |---|---|---|
-| `@deepseek-ai/cordis` | `peerDependencies`（`^4.1.0`） | 宿主提供的单例运行时 |
-| `@deepseek-ai/schemastery` | `peerDependencies`（`^3.20.0-alpha.4`，optional）+ `devDependencies` | 宿主运行期提供的共享包；`lib/config.js` 顶层 `await import()` 用于 `Config` schema。**不能写进 `dependencies`**：profile 的 pnpm hoisted 安装会生成副本（含 `cosmokit`）遮蔽宿主（shadow） |
-| `@deepseek-ai/dsh` / `@deepseek-ai/dsh-session` | `peerDependencies`（`>=0.3.0-alpha.1 <0.4.0-0`，可选） | 宿主门禁读 `engines.dsh`，peer 范围保持一致 |
+| `@deepseek-ai/cordis` | `peerDependencies`（`^4.1.0 || ^4.2.2-alpha.3`） | 宿主提供的单例运行时（0.3 的 4.2.x 稳定版与 0.4 的 4.2.2-alpha.3） |
+| `@deepseek-ai/schemastery` | `peerDependencies`（`^3.20.0-alpha.4 || ^3.20.2-alpha.3`，optional）+ `devDependencies` | 宿主运行期提供的共享包（覆盖 0.3 的 3.20.x 与 0.4 的 3.20.2-alpha.3）；`lib/config.js` 顶层 `await import()` 用于 `Config` schema。**不能写进 `dependencies`**：profile 的 pnpm hoisted 安装会生成副本（含 `cosmokit`）遮蔽宿主（shadow） |
+| `@deepseek-ai/dsh` / `@deepseek-ai/dsh-session` | `peerDependencies`（`>=0.3.0-alpha.1 <0.5.0-0`，可选） | 宿主门禁读 `engines.dsh`，peer 范围保持一致 |

@@ -142,6 +142,32 @@ const drain = async (iterator) => {
   check('render timing: dispose restores events', controller.historyController.events === eventsOriginal)
 }
 
+// ---- 2b. 真实形状：getProjections 是主入口，snapshot 委托给它（只计一次）----
+{
+  const controller = makeController()
+  const proto = {
+    getProjections(session, keys) {
+      return { asOfSeq: 7, values: { turnOutline: { turns: [] }, sessionStats: { turns: 1 } } }
+    },
+    snapshot(session, keys) { return this.getProjections(session, keys) },
+  }
+  const projections = Object.create(proto)
+  const originalGet = proto.getProjections
+  const originalSnapshot = proto.snapshot
+  const { deps, stats, disposers } = makeDeps(controller, { renderTiming: true }, projections)
+  installRenderTiming(deps)
+  check('render timing: primary getProjections wrapped', Object.hasOwn(projections, 'getProjections') && projections.getProjections !== originalGet)
+  check('render timing: snapshot delegate left untouched', projections.snapshot === originalSnapshot)
+  projections.getProjections({ id: 's1' })
+  check('render timing: getProjections call counted', stats.render.snapshotCount === 1, String(stats.render.snapshotCount))
+  check('render timing: getProjections units recorded', stats.render.lastUnits === 2, String(stats.render.lastUnits))
+  projections.snapshot({ id: 's1' })
+  check('render timing: snapshot delegation counted once (no double count)', stats.render.snapshotCount === 2, String(stats.render.snapshotCount))
+  for (const dispose of disposers.splice(0).reverse()) dispose()
+  check('render timing: dispose removes own wrapper and restores prototype getProjections',
+    !Object.hasOwn(projections, 'getProjections') && projections.getProjections === originalGet)
+}
+
 // ---- 3. historyBudget 关闭时不安装 ----
 {
   const controller = makeController()

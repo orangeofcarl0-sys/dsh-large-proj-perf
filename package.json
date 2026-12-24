@@ -1,13 +1,13 @@
 {
   "name": "dsh-large-proj-perf",
   "version": "2.0.3",
-  "description": "DSH 0.3 大会话性能插件：turnOutline / messageFeedback / titleInput 投影 fast fold + 事件缓存字节预算 + 离屏行 containment + 分片 materialize + 冷会话补行 + 渲染耗时诊断；0.3.0-rc.1 实测 240k 冷读 31.4→5.14 s、91k Web 首行 8.81→3.88 s",
+  "description": "DSH 0.3/0.4 大会话性能插件：turnOutline / messageFeedback / titleInput 投影 fast fold + 事件缓存字节预算 + 离屏行 containment + 分片 materialize + 冷会话补行 + 渲染耗时诊断；0.3.0-rc.1 实测 240k 冷读 31.4→5.14 s、91k Web 首行 8.81→3.88 s",
   "type": "module",
   "main": "lib/index.js",
   "icon": "./icon.svg",
   "engines": {
     "node": ">=22.15.0",
-    "dsh": ">=0.3.0-alpha.1 <0.4.0-0"
+    "dsh": ">=0.3.0-alpha.1 <0.5.0-0"
   },
   "publishConfig": {
     "access": "public"
@@ -57,13 +57,13 @@
     "backfill"
   ],
   "devDependencies": {
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.4"
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4 || ^3.20.2-alpha.3"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/dsh": ">=0.3.0-alpha.1 <0.4.0-0",
-    "@deepseek-ai/dsh-session": ">=0.3.0-alpha.1 <0.4.0-0",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.4"
+    "@deepseek-ai/cordis": "^4.1.0 || ^4.2.2-alpha.3",
+    "@deepseek-ai/dsh": ">=0.3.0-alpha.1 <0.5.0-0",
+    "@deepseek-ai/dsh-session": ">=0.3.0-alpha.1 <0.5.0-0",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4 || ^3.20.2-alpha.3"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

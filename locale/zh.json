@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "大会话性能优化",
-    "description": "DSH 0.3 大会话性能插件：turnOutline / messageFeedback / titleInput 三个投影 fast fold、事件缓存按字节限容（内容感知估算）、浏览器离屏行 containment（批量翻页阻塞 1 589 → 705 ms）、分片 materialize、冷会话补行、渲染耗时诊断与 V8 heap 上限告警。0.3.0-rc.1 实测：240k 冷读 31.4 → 5.14 s，91k Web 首行 8.81 → 3.88 s。"
+    "description": "DSH 0.3/0.4 大会话性能插件：turnOutline / messageFeedback / titleInput 三个投影 fast fold、事件缓存按字节限容（内容感知估算）、浏览器离屏行 containment（批量翻页阻塞 1 589 → 705 ms）、分片 materialize、冷会话补行、渲染耗时诊断与 V8 heap 上限告警。0.3.0-rc.1 实测：240k 冷读 31.4 → 5.14 s，91k Web 首行 8.81 → 3.88 s。"
   }
 }
