@@ -18,6 +18,15 @@
 
 ## [Unreleased]
 
+（下次发布的变更）
+
+## [2.0.4-dev.1] — 2026-12-24
+
+> 预发布：适配 dsh 0.4.0-alpha.1（同时继续支持 dsh 0.3），修正 `renderTiming`
+> 投影计时点并修复 `backfillOnBoot` 的 sessions 根解析。按 VERSIONING §4.1 只发
+> `next`，`latest` 保持 2.0.3；性能数字沿用 0.3.0-rc.1 完整实测（0.3.0-rc.2 起至
+> 0.4.0-alpha.1 热路径上游包未变）。
+
 ### dsh 0.4.0-alpha.1 复核（2026-12-24）
 
 - 支持范围扩展到 `0.4.0-alpha.1`：`engines.dsh` 与 dsh peer 从
