@@ -31,6 +31,7 @@ const ORDER = [
   'test_memory_budget.mjs',
   'test_heap_analyzer.mjs',
   'test_render_timing.mjs',
+  'test_ws_timing.mjs',
   'test_backfill.mjs',
   'test_chunked_materialize.mjs',
   'e2e_dsh030.mjs',
