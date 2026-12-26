@@ -120,6 +120,22 @@ check('bytes-per-event is a sane estimate (300-500)', BYTES_PER_EVENT >= 300 && 
     h.stats.memoryBudgetOverBudget >= 1, String(h.stats.memoryBudgetOverBudget))
 }
 
+// ---- `refs` 字段缺失时按「已 pin」处理（issue #2） ----
+{
+  // 文件头写的契约是「只删未被 pin（`refs === 0`）的条目」，但实现写的是
+  // `candidate?.refs > 0`：`undefined > 0` 恒为 false，于是条目**没有** `refs`
+  // 字段时全被当成未 pin 直接淘汰。上游把 lease 换了个名字或挪一层，这里不会
+  // 报错，只会让缓存永不命中（冷读重新解码），是最难查的那种退化。
+  const h = makeHarness({ eventsPerSession: 100000, cacheSessions: 5, budget: 100 * 1048576 })
+  for (const entry of h.cache.values()) delete entry.refs
+  installMemoryBudget(h.pc, h.pc.ctx)
+  h.reader.store('session-0', h.cache.get('session-0'))
+  check('refs 缺失: 不删任何条目', h.cache.size === 5, `size=${h.cache.size}`)
+  check('refs 缺失: 淘汰计数为 0', h.stats.memoryBudgetTrimmed === 0, String(h.stats.memoryBudgetTrimmed))
+  check('refs 缺失: 记为超预算而不是静默清空', h.stats.memoryBudgetOverBudget >= 1, String(h.stats.memoryBudgetOverBudget))
+}
+
+
 // ---- 预算为 0 = 关闭 ----
 {
   const h = makeHarness({ budget: 0 })
