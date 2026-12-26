@@ -18,7 +18,37 @@
 
 ## [Unreleased]
 
-（下次发布的变更）
+### Fixed
+
+- **`ws-timing`：二进制大帧不再整条漏记**（#2）。记账用 `(data?.length ?? 0)` 判大小，对
+  Buffer/Uint8Array 恰好等于字节数，所以平时看不出来；但 **ArrayBuffer / DataView 没有
+  `length`** → 归 0 → `0 < SEND_MIN_BYTES` 成立 → 这条 100 KB 的大帧直接走透传，
+  **`stats.render.sends` 里根本查不到它**（不是记成错值，是静默不进环）。多字节
+  TypedArray 更隐蔽：`.length` 是元素数，`new Float64Array(20000)` 线上 160000 字节，
+  只算出 20000，同样过不了阈值。现按形状取真实字节数（`ArrayBuffer.isView` /
+  `ArrayBuffer` 走 `byteLength`），认不出的形状（Blob 等）返回 0 当小帧透传 ——
+  宁可少记一条，也不记进一个错误的字节数去污染按 `bytes` 算的聚合值。字符串那一支
+  （`Buffer.byteLength(data, 'utf8')`）本来就对，未改动。
+- **`ws-timing`：`(data, cb)` 两参形态下调用方的回调不再被丢掉**（#2）。ws 允许回调落在
+  第 2 个参数上，旧实现的包装只调形参 `callback`（此时是 `undefined`）：大帧发完，
+  **等它的人永远等不到**。若那个回调驱动串行写队列，队列会停住。现在先归一回调位置，
+  包装里 `if (typeof cb === 'function') cb(error)`，两种形态都转发。
+- **`memory-budget`：条目没有 `refs` 字段时按「已 pin」处理**（#2）。文件头写的契约是
+  「只删未被 pin（`refs === 0`）的条目」，实现写的是 `candidate?.refs > 0` ——
+  `undefined > 0` 恒为 false，于是 `refs` 一旦缺失（上游改了 lease 字段名或挪了一层），
+  **整缓存会被当成可随意淘汰**，而且不报错：症状只是缓存永不命中、冷读反复解码，
+  属于最难查的那类退化。现改为 `!Number.isFinite(refs) || refs > 0` 才跳过，与契约同形
+  （同仓 `lib/backfill.js` 判未 pin 时已经用的是 `typeof entry.refs === 'number' && entry.refs === 0`）。
+
+### Added
+
+- `tests/test_ws_timing.mjs`（36 条断言）：覆盖 Buffer/ArrayBuffer/Uint8Array/Float64Array/
+  DataView/Blob/中文串等帧形状，`(data, cb)` 与 `(data, options, cb)` 两种调用形态，
+  无回调的大帧仍进环，以及 install/dispose 的还原语义（含「被别人后包时不得抹掉别人的
+  wrapper」）。ws 用 `tests/fixtures/ws-fake.mjs` 物化到临时目录的假实现注入（走
+  `resolveWebSocket()` 候选 2 的 `argv[1]` 上跳一级探测，不依赖真实 dsh 安装；之所以
+  不直接提交进仓库，是因为仓库根 `.gitignore` 第一行就是 `node_modules/`）。
+- `tests/test_memory_budget.mjs` 增补「`refs` 字段缺失」场景（+3 条断言）。
 
 ## [2.0.4-dev.1] — 2026-12-24
 
