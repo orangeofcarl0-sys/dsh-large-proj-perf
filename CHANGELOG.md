@@ -18,6 +18,17 @@
 
 ## [Unreleased]
 
+（下次发布的变更）
+
+## [2.0.4] — 2026-12-27
+
+> 稳定版：包含 2.0.4-dev.1 的 dsh 0.4.0-alpha.1 适配与修复（`renderTiming` 投影计时点、
+> `backfillOnBoot` sessions 根解析），并完成 dsh 0.4.0-rc.1 复核。按 VERSIONING §4.1
+> 例外直接发布稳定版并移动 `latest`：已在 0.4.0-rc.1 上完成上游作用点源码比对（无变化）、
+> `npm test` 全绿与真实进程冒烟；`engines.dsh` 仍为 `>=0.3.0-alpha.1 <0.5.0-0`，相比
+> 2.0.3 只放宽未收紧，因此 `latest` 移动不会拒绝旧 dsh 0.3 用户（2.0.4 同时支持 0.3 与
+> 0.4）。性能数字沿用 0.3.0-rc.1 完整实测（0.3.0-rc.2 起至 0.4.0-rc.1 热路径上游包未变）。
+
 ### dsh 0.4.0-rc.1 复核（2026-12-27）
 
 - `0.4.0-rc.1` 登记进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`（`engines.dsh` /
@@ -84,8 +95,6 @@
   `window.__dshPerf` 8 个 API 可用、containment CSS 已注入、`containment=true`、
   `timing=true`、`streamsAvailable=true`、`highlighterReason=null`、无 console
   error；进程 stdout 仅有就绪 token 行、stderr 为空。
-
-（下次发布的变更）
 
 ## [2.0.4-dev.1] — 2026-12-24
 
