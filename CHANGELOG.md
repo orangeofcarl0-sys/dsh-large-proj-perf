@@ -18,6 +18,73 @@
 
 ## [Unreleased]
 
+### dsh 0.4.0-rc.1 复核（2026-12-27）
+
+- `0.4.0-rc.1` 登记进 `KNOWN_DSH_VERSIONS` 与 `verify_compat`（`engines.dsh` /
+  peer 范围不变：`0.4.0-rc.1` 在 `>=0.3.0-alpha.1 <0.5.0-0` 内；宿主
+  cordis 4.3.0 / schemastery 3.21.0 由既有 peer `^4.2.2-alpha.3` /
+  `^3.20.2-alpha.3` 的 caret 范围覆盖，严格 semver 校验通过）。
+- 上游全量比对（0.4.0-alpha.1 → 0.4.0-rc.1，隔离产物
+  `F:/dsh-rt/rc1-040-review`）：顶部 `@deepseek-ai/dsh` + 380 个 rc.1 嵌套包 +
+  10 个独立版本包共 391 个 tarball（135.7 MB）；新增 5 个包
+  （`dsh-client-commands`、`dsh-client-input-trigger`、`dsh-session-search`、
+  `dsh-session-search-sqlite`、`dsh-util-text-detection`），无移除。独立包
+  cordis 4.2.2-alpha.3 → 4.3.0（fiber `signal` / `task`、`ctx.reflect.namespace('std')`；
+  `ctx.on/once` EventOptions 与服务键语义不变）、cordis-plugin-loader →
+  1.3.0（import 重写 helper）、cordis-plugin-timer → 1.4.0（服务键 `timer` →
+  `std:timer`，插件不使用）、schemastery → 3.21.0（lib 源码不变）。
+- 作用点核对：`dsh-session` / `dsh-session-store` / `dsh-session-data` /
+  `dsh-session-format` / `dsh-session-projection` / `dsh-session-projection-cache` /
+  `dsh-session-turn-outline` / `dsh-message-feedback` / `dsh-session-title` /
+  `dsh-settings` / `dsh-app-boot` / `dsh-host-webserver` 的 `lib` 源码未变（仅依赖
+  版本、注释与类型声明）。`dsh-session-persistence` 新增 `notifyFlushed` /
+  `session-persistence/flush`（200 ms 合并）与 `persistenceId`；jsonl / sqlite
+  后端在落盘/删除时调用并卸载 `drainFlushed`，jsonl 读 header 改用
+  `zstdDecompressSync`；`encodeMaterialization` / `decodeStoredLog` /
+  `memoizeStoredLog` / `coldLogMemo` / `COLD_LOG_MEMO_MAX_ENTRIES = 2` 未变。
+  `dsh-session-query` 新增 `listSessions(signal, ids)` 精确列表优化，
+  `_observations` / `cache` / `evictPastCapacity`（仍只按条数限容）未变。
+  `dsh-api-session-controller` 把内容搜索迁到 `ctx.sessionSearch` 流式
+  `session/search`→`searchStream`（新增 `searchExpandedLimit`），
+  `historyController` 的 `events` / `paginate` / `follow` 与客户端分页未变。
+  `dsh-base` 新增 `session-search-sqlite`（`warmup:false`），`dsh-web-app` 改为
+  `warmup:true`（启动 5 s 后经 `sessionPersistence` 后台建索引）并新增
+  `input-trigger` / `client-commands` 行。`dsh-client-ui-chat` 改文本选择、消息
+  操作与空行标记（`data-chat-empty` / `data-chat-steering-batch`），但
+  `ChatFlow`、`ChatGroupSeat` 的 `data-chat-flow-key` / `data-chat-turn`、
+  `ChatView` 的 `data-chat-history`、`conversation.chat.flow` 槽位不变；
+  `dsh-client-ui-conversation` 的 `ConversationContent.tsx`（`data-conversation-scroll`）
+  逐字节相同；`dsh-client-modules` 将 `boot-graph` 拆出（`__ModuleLoader__`
+  注册协议与 `load` / `create` 语义、`parseDshClient` 校验不变）；
+  `dsh-client-ui-primitives` 仍导出 `useCodeHighlighter`。
+- 其它上游变化（非插件作用点）：`dsh-agent-loop` 移除 `create()`（改
+  `ctx.agents.create()`）；`dsh-compaction-basic` 压力/摘要输出预算调整（默认
+  `thresholdRatio 0.9`、`headroomTokens 32768`）；`dsh-ptc-runtime-node` 移除执行
+  模式；forge 服务域拆分；CUA 配置与 `dsh-cua-windows` native helper 重建；
+  workspace / `dsh-api-workspace-files` 环境与显式 `hostId` 改造；web frontend
+  重新打包；部分包类型导入改到 `/types` 子路径。
+- 基础测试：`npm test` 17 通过，0 跳过，0 失败，453 条断言；`verify_compat`
+  73 条断言全过且无未知版本 WARN；`e2e_dsh030` 24 条断言在真实 0.4.0-rc.1 上游
+  组件上通过（三个 fast fold 输出一致且真实耗时显著低于上游、真实缓存裁剪、
+  真实 jsonl 分片）。热路径上游包未变，无需重跑性能基准。
+- 真实进程冒烟（隔离 `F:/dsh-rt/rc1-040-smoke`，未触碰 `D:\dsh`）：0.4.0-rc.1
+  门禁放行；启动后 `chunkedMaterialize` / `fastTurnOutline` /
+  `fastMessageFeedback` / `memoryBudget` / `renderTiming` / `renderTimingSend`
+  为 active，`fastTitleInput` 首次冷读 `buildCell` 后由 inactive 转 active；
+  真实 RPC 冷读 80 事件 fixture（`session/events` 返回 78 records / `hasMore=true`，
+  `session/projections` 返回 25 个投影键），`renderTiming` 的
+  `getProjections` 计时点命中（`snapshotCount=1`、`lastUnits=25`，分页记录
+  78 records / 16,927 bytes）。`config.set` 从默认配置改为 `chunkSize=4321` /
+  `maxInitialMessages=200` 返回 `restartRequired=["maxInitialMessages"]`、
+  `settingsPersistence.persisted=true`（`ns=large-proj-perf`）并写入 profile
+  `cordis.patch.yml`；重启后新值生效、`historyBudget` 转 active。
+  `backfillOnBoot` 真实进程补行成功：`backfilled=1`（80 事件，29 ms），写出
+  `storages/session_projcache/sessions/session-probe-long.json`。headless Chrome
+  加载真实页面：插件 client bundle 在 `__DSH_BOOT__` 图中、`window.__dshPerfClient=true`、
+  `window.__dshPerf` 8 个 API 可用、containment CSS 已注入、`containment=true`、
+  `timing=true`、`streamsAvailable=true`、`highlighterReason=null`、无 console
+  error；进程 stdout 仅有就绪 token 行、stderr 为空。
+
 （下次发布的变更）
 
 ## [2.0.4-dev.1] — 2026-12-24

@@ -21,8 +21,8 @@
 >   **8.81 → 3.88 s**、批量翻页阻塞 **1,589 → 705 ms**。
 > - 历史 1.x 版本与 dsh 0.2.2 记录见
 >   [CHANGELOG 的重要版本速览](CHANGELOG.md#重要版本速览)。当前稳定版包含全部
->   2.0 变更；上游 dsh 0.3.0-rc.5 与 0.4.0-alpha.1 兼容性复核通过，性能数字沿用
->   0.3.0-rc.1 完整实测（0.3.0-rc.2 起至 0.4.0-alpha.1 热路径上游包未变）。
+>   2.0 变更；上游 dsh 0.3.0-rc.5、0.4.0-alpha.1 与 0.4.0-rc.1 兼容性复核通过，性能数字沿用
+>   0.3.0-rc.1 完整实测（0.3.0-rc.2 起至 0.4.0-rc.1 热路径上游包未变）。
 
 DeepSeek Harness（dsh）**大会话**性能插件。针对数十万事件的长会话，降低打开时的
 延迟与内存占用。
@@ -200,7 +200,7 @@ curl -X POST http://127.0.0.1:3080/dsh-large-proj-perf/api/config.set \
 
 ```jsonc
 {
-  "dshVersion": "0.4.0-alpha.1",
+  "dshVersion": "0.4.0-rc.1",
   "patches": { "fastTurnOutline": "active", "fastMessageFeedback": "active", "fastTitleInput": "active", ... },
   "memoryBudget": { "budgetBytes": 536870912, "cachedEntries": 0, "cachedEvents": 0, "estimatedBytes": 0, "memoEntries": 0, "memoBytes": 0 }, // 关闭时恒为 null
   "memoryBudgetTrimmed": 0, "memoryBudgetFreedBytes": 0, "memoryBudgetOverBudget": 0,
@@ -275,7 +275,7 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 - **这是被动优化**，削减不了正在使用的 live 事件树（每会话数百 MB 是物理成本）。
   建议配合 [dsh-fresh-start](https://github.com/orangeofcarl0-sys/dsh-fresh-start)
   主动控制会话规模。
-- **2.0 支持 dsh 0.3 与 0.4**：验证过 `0.3.0-alpha.1`、`0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.5` 与 `0.4.0-alpha.1`，`engines.dsh`
+- **2.0 支持 dsh 0.3 与 0.4**：验证过 `0.3.0-alpha.1`、`0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.1` 与 `0.4.0-rc.1`，`engines.dsh`
   声明为 `>=0.3.0-alpha.1 <0.5.0-0`。0.2.x / 0.5.x 会被门禁拒绝；1.x 版本继续
   服务 dsh 0.2.2（见历史 CHANGELOG）。
 - **打开一个会话的字节大头取决于会话类型**：长会话（30 000 turn）是投影主导——
