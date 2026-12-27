@@ -1,7 +1,7 @@
 # 架构与实现
 
-> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.4.0-alpha.1** 为准（其插件作用点
-> 与 0.3.0-alpha.1 / rc.1 / rc.2 / rc.3 / rc.5 一致）。dsh 每升一个版本，方法名与结构都可能变化——升级后请以
+> **验证边界**：本文对 dsh 内部实现的描述以 **dsh 0.4.0-rc.1** 为准（其插件作用点
+> 与 0.3.0-alpha.1 / rc.1 / rc.2 / rc.3 / rc.5 及 0.4.0-alpha.1 一致）。dsh 每升一个版本，方法名与结构都可能变化——升级后请以
 > `tests/verify_compat.mjs` 的断言结果和实际 `stats.get` 为准，不要默认本文仍然
 > 成立。2.0 起支持 dsh 0.3 与 0.4；0.2.2 的历史适配记录见 CHANGELOG 与 COMPATIBILITY。
 
@@ -240,6 +240,6 @@ tools/                    开发者脚本，不随包发布
 
 | 包 | 声明位置 | 理由 |
 |---|---|---|
-| `@deepseek-ai/cordis` | `peerDependencies`（`^4.1.0 || ^4.2.2-alpha.3`） | 宿主提供的单例运行时（0.3 的 4.2.x 稳定版与 0.4 的 4.2.2-alpha.3） |
-| `@deepseek-ai/schemastery` | `peerDependencies`（`^3.20.0-alpha.4 || ^3.20.2-alpha.3`，optional）+ `devDependencies` | 宿主运行期提供的共享包（覆盖 0.3 的 3.20.x 与 0.4 的 3.20.2-alpha.3）；`lib/config.js` 顶层 `await import()` 用于 `Config` schema。**不能写进 `dependencies`**：profile 的 pnpm hoisted 安装会生成副本（含 `cosmokit`）遮蔽宿主（shadow） |
+| `@deepseek-ai/cordis` | `peerDependencies`（`^4.1.0 || ^4.2.2-alpha.3`） | 宿主提供的单例运行时（0.3 的 4.2.x 稳定版与 0.4 的 4.2.2-alpha.3 / 4.3.0，后者由 caret 范围覆盖） |
+| `@deepseek-ai/schemastery` | `peerDependencies`（`^3.20.0-alpha.4 || ^3.20.2-alpha.3`，optional）+ `devDependencies` | 宿主运行期提供的共享包（覆盖 0.3 的 3.20.x 与 0.4 的 3.20.2-alpha.3 / 3.21.0，后者由 caret 范围覆盖）；`lib/config.js` 顶层 `await import()` 用于 `Config` schema。**不能写进 `dependencies`**：profile 的 pnpm hoisted 安装会生成副本（含 `cosmokit`）遮蔽宿主（shadow） |
 | `@deepseek-ai/dsh` / `@deepseek-ai/dsh-session` | `peerDependencies`（`>=0.3.0-alpha.1 <0.5.0-0`，可选） | 宿主门禁读 `engines.dsh`，peer 范围保持一致 |

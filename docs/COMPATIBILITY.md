@@ -1,7 +1,7 @@
 # 兼容性与插件规范
 
-> **验证边界**：本文的当前基准是 **dsh 0.4.0-alpha.1**（插件作用点与 0.3.0-alpha.1 /
-> rc.1 / rc.2 / rc.3 / rc.5 一致）。2.0 起支持 dsh 0.3 与 0.4；1.x 对 0.2.2 的适配记录保留在历史 CHANGELOG 中。
+> **验证边界**：本文的当前基准是 **dsh 0.4.0-rc.1**（插件作用点与 0.3.0-alpha.1 /
+> rc.1 / rc.2 / rc.3 / rc.5 及 0.4.0-alpha.1 一致）。2.0 起支持 dsh 0.3 与 0.4；1.x 对 0.2.2 的适配记录保留在历史 CHANGELOG 中。
 
 本文面向维护者：记录 0.3/0.4 的作用点、版本语义与插件清单规范。
 
@@ -9,7 +9,7 @@
 
 | 概念 | 位置 | 含义 |
 |---|---|---|
-| **声明范围（允许）** | `package.json` 的 `engines.dsh` | `>=0.3.0-alpha.1 <0.5.0-0`。dsh 的加载门禁只读这一项（按 `includePrerelease` 判定，0.4.0-alpha.1 在范围内） |
+| **声明范围（允许）** | `package.json` 的 `engines.dsh` | `>=0.3.0-alpha.1 <0.5.0-0`。dsh 的加载门禁只读这一项（按 `includePrerelease` 判定，0.4.0-rc.1 在范围内） |
 | **实测验证过** | `lib/runtime.js` 的 `KNOWN_DSH_VERSIONS` | 逐个版本跑过全量测试的清单；不在其中会启动 WARNING |
 | **门禁拒绝** | 同上 `engines.dsh` | 超出声明范围 → 日志 `skipping profile bundle`，插件不加载 |
 
@@ -42,6 +42,57 @@ ui-code-viewer 等行，启动必需项增加 `credentials`。插件作用点（
 `sessionQuery._observations`、jsonl `encodeMaterialization` / `decodeStoredLog` /
 `coldLogMemo`、projection `getProjections`、settings `describe/update`、chat flow
 DOM）在 0.4.0-alpha.1 均保持不变；差异与验证范围见 CHANGELOG 的 0.4.0-alpha.1 复核条目。
+
+**0.4.0-rc.1 的相对变化（2026-12-27 复核）**：仍延续 0.3 的 Session/data 分层。
+全量 tarball 比对（alpha.1 → rc.1，顶部 dsh + 380 个 rc.1 嵌套包 + 10 个独立版本包；
+新增 `dsh-client-commands` / `dsh-client-input-trigger` / `dsh-session-search` /
+`dsh-session-search-sqlite` / `dsh-util-text-detection` 5 个包，无移除）。独立包
+cordis 4.2.2-alpha.3 → 4.3.0（新增 fiber `signal` / `task` 与
+`ctx.reflect.namespace('std')`；`ctx.on/once` EventOptions 与既有服务键语义不变）、
+cordis-plugin-loader 1.3.0（仅 import 重写 helper 扩展）、cordis-plugin-timer
+1.4.0（服务键 `timer` → `std:timer`，插件不使用）、schemastery 3.20.2-alpha.3 →
+3.21.0（lib 源码不变）。`dsh-session` / `dsh-session-store` / `dsh-session-data` /
+`dsh-session-format` / `dsh-session-projection` / `dsh-session-projection-cache` /
+`dsh-session-turn-outline` / `dsh-message-feedback` / `dsh-session-title` /
+`dsh-settings` / `dsh-app-boot` / `dsh-host-webserver` 的 `lib` 源码均未变（仅依赖
+版本、注释与类型声明）。实质变化：
+
+- `dsh-session-persistence` 新增 `notifyFlushed` / `session-persistence/flush`
+  （200 ms 合并窗口）与 `persistenceId`；jsonl / sqlite 后端在落盘与删除时调用，
+  卸载时 `drainFlushed`。jsonl 读取 header 改用 `zstdDecompressSync`（只解首帧）。
+  `encodeMaterialization` / `decodeStoredLog` / `memoizeStoredLog` / `coldLogMemo` /
+  `COLD_LOG_MEMO_MAX_ENTRIES = 2` 均未变。
+- `dsh-session-query` 的 `listSessions(signal, ids)` 新增可选 `ids` 精确列表
+  （`_filterSessions` 带 id filter 时只 `stat` 指定会话）；`_observations` /
+  `cache` / `evictPastCapacity`（仍只按条数限容）未变。
+- `dsh-api-session-controller`：内容搜索从一元 `session/search` 迁到
+  `ctx.sessionSearch` 的流式 `session/searchStream`（`ApiSessionList.searchStream`
+  与客户端 `searchStream`，新增 `searchExpandedLimit` 配置）；`historyController`
+  的 `events` / `paginate` / `follow` 与客户端分页逻辑未变。
+  `dsh-experimental-session-search` 移除自带的隔离 `session-query-sqlite`。
+- 默认 profile：`dsh-base` 新增 `session-search-sqlite`（`warmup: false`），
+  `dsh-web-app` 改为 `warmup: true`（启动 5 s 后经 `ctx.sessionPersistence` 后台
+  建索引，插件内存预算对其解码同样生效），并新增 `input-trigger` /
+  `client-commands` 行。
+- 客户端：`dsh-client-ui-chat` 改文本选择、消息操作与空行标记（`data-chat-empty`、
+  `data-chat-steering-batch` 等），`ChatFlow`、`ChatGroupSeat` 的
+  `data-chat-flow-key` / `data-chat-turn`、`ChatView` 的 `data-chat-history`、
+  `conversation.chat.flow` 槽位，以及 `dsh-client-ui-conversation` 的
+  `data-conversation-scroll`（`ConversationContent.tsx` 逐字节相同）均未变；
+  `dsh-client-modules` 把 `boot-graph` 拆出（`__ModuleLoader__` 注册协议与
+  `load` / `create` 语义、`parseDshClient` 校验不变）；`dsh-client-ui-primitives`
+  仍导出 `useCodeHighlighter`。
+- 其它非作用点变化：`dsh-agent-loop` 移除 `create()`（改用 `ctx.agents.create()`）；
+  `dsh-compaction-basic` 压力/摘要输出预算调整（默认 `thresholdRatio 0.9`、
+  `headroomTokens 32768`）；`dsh-ptc-runtime-node` 移除执行模式；forge 服务域拆分；
+  CUA 配置与 `dsh-cua-windows` native helper 重建；workspace /
+  `dsh-api-workspace-files` 环境与显式 `hostId` 改造；web frontend 重新打包；
+  部分包类型导出路径改到 `/types` 子路径。
+
+插件作用点（`states.buildCell`、`sessionQuery._observations`、jsonl
+`encodeMaterialization` / `decodeStoredLog` / `coldLogMemo`、projection
+`getProjections`、settings `describe/update`、chat flow DOM）在 0.4.0-rc.1 均保持
+不变；差异与验证范围见 CHANGELOG 的 0.4.0-rc.1 复核条目。
 
 ### 插件作用链路矩阵（2.0）
 

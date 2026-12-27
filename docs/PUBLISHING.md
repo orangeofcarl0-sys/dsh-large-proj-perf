@@ -1,6 +1,6 @@
 # 发布流程（npm）
 
-> **验证边界**：本文的流程以 **dsh 0.4.0-alpha.1**、npm 11.x 为基准。命令行为若变化，
+> **验证边界**：本文的流程以 **dsh 0.4.0-rc.1**、npm 11.x 为基准。命令行为若变化，
 > 以实际输出为准。
 
 本文面向发布者：清单约定、发布前检查、发布与核验、版本号策略。
@@ -16,7 +16,7 @@
 | `files` | 白名单：`lib`、`scripts`、`docs/*.md`、`docs/assets`、`locale/*.json`、`icon.svg`、`cordis.patch.yml`、`README.md`、`CHANGELOG.md`、`LICENSE` | 避免发布测试、开发产物与 `docs/runtime-report` 历史归档 |
 | `engines.node` | `>=22.15.0` | 依赖 `node:zlib` 的 zstd 接口 |
 | `engines.dsh` | `>=0.3.0-alpha.1 <0.5.0-0` | dsh 0.2.1+ 的加载门禁只读此项（按 `includePrerelease` 判定）；2.0 支持 0.3.x 与 0.4.x |
-| `peerDependencies` | dsh 范围与 `engines.dsh` 一致；`@deepseek-ai/cordis` 用 `^4.1.0 || ^4.2.2-alpha.3`（覆盖 0.3 的 4.2.x 与 0.4 的 4.2.2-alpha.3）；`@deepseek-ai/schemastery` 用 `^3.20.0-alpha.4 || ^3.20.2-alpha.3`（optional，同时在 `devDependencies` 镜像；`||` 第二段带同 tuple 预发布号才能被严格 semver 接受） | 0.2.0 及之前的门禁读 dsh 项；宿主共享包由 runtime resolution 提供，不装副本 |
+| `peerDependencies` | dsh 范围与 `engines.dsh` 一致；`@deepseek-ai/cordis` 用 `^4.1.0 || ^4.2.2-alpha.3`（覆盖 0.3 的 4.2.x 与 0.4 的 4.2.2-alpha.3 / 4.3.0）；`@deepseek-ai/schemastery` 用 `^3.20.0-alpha.4 || ^3.20.2-alpha.3`（optional，同时在 `devDependencies` 镜像；`||` 第二段带同 tuple 预发布号才能被严格 semver 接受；覆盖 0.4 的 3.20.2-alpha.3 / 3.21.0） | 0.2.0 及之前的门禁读 dsh 项；宿主共享包由 runtime resolution 提供，不装副本 |
 | `dependencies` | 运行期真实 import 的独立第三方包（当前无）；**不要放 `@deepseek-ai/*`** | 漏声明会导致能力静默降级；写进 dependencies 会被 pnpm 实体安装进 profile 根，遮蔽宿主（`undo_doctor` shadow） |
 | `dsh.bundle.patch` | `./cordis.patch.yml` | dsh 加载插件的必需声明 |
 | `icon` + `locale/*.json` | 双语标题、描述、图标 | 插件管理器的展示元数据 |
