@@ -270,8 +270,7 @@ try {
       if (inheritedEventCount === 0) throw new Error('seeded session has no inherited end-seed marker')
     }
     const sanitized = events.map((event) => sanitizeValue(event, ''))
-    const sessionMod = await import('@deepseek-ai/dsh-session')
-    const { Session, SESSION_FORMAT_VERSION } = sessionMod
+    const { SESSION_FORMAT_VERSION } = await import('@deepseek-ai/dsh-session')
     const header = {
       ...(stored?.header ?? {}),
       version: SESSION_FORMAT_VERSION,
@@ -281,13 +280,12 @@ try {
       isSeeded,
       delegationDepth: stored?.header?.delegationDepth ?? 0,
     }
-    const session = Session.create(synthId, sanitized, header, inheritedEventCount)
     const synthSessionsRoot = join(synthOut, 'sessions')
     mkdirSync(synthSessionsRoot, { recursive: true })
     const synthBackend = await loadJsonlBackend(synthSessionsRoot)
     try {
-      const handle = await synthBackend.service.create(session.header, { inheritedEventCount })
-      await handle.append(session.snapshotEvents())
+      const handle = await synthBackend.service.create(header, { inheritedEventCount })
+      await handle.append(sanitized)
       await handle.close()
       const result = await synthBackend.service.stat?.(synthId)
       console.log(JSON.stringify({ synthId, synthEvents: sanitized.length, isSeeded, inheritedEventCount, path: result?.location?.path ?? null }))

@@ -39,7 +39,13 @@ const {
   check('config: NaN/Infinity rejected', (() => { setConfigValue('chunkSize', Number.NaN); return config.chunkSize === 1 })())
   check('config: wrong type ignored', (() => { setConfigValue('fastTurnOutline', 'no'); return config.fastTurnOutline === false })())
   check('config: install-time key list exported', INSTALL_TIME_KEYS.includes('renderTiming')
-    && INSTALL_TIME_KEYS.includes('memoryBudgetBytes') && CLIENT_RELOAD_KEYS.includes('clientContainment'))
+    && INSTALL_TIME_KEYS.includes('memoryBudgetBytes') && CLIENT_RELOAD_KEYS.includes('clientContainment')
+    && CLIENT_RELOAD_KEYS.includes('clientIntrinsicHeightPx')
+    && CLIENT_RELOAD_KEYS.includes('clientAutoIntrinsicHeight'))
+  check('config: clientIntrinsicHeightPx defaults to 120', config.clientIntrinsicHeightPx === 120, String(config.clientIntrinsicHeightPx))
+  check('config: clientAutoIntrinsicHeight defaults to true', config.clientAutoIntrinsicHeight === true, String(config.clientAutoIntrinsicHeight))
+  setConfigValue('clientIntrinsicHeightPx', 0)
+  check('config: clientIntrinsicHeightPx clamps to CONFIG_MIN', config.clientIntrinsicHeightPx === 16, String(config.clientIntrinsicHeightPx))
 }
 
 // ---- bridge：persist 通过 describe 找到 entry ns 并调用 update ----

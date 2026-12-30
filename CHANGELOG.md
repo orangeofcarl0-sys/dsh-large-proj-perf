@@ -18,6 +18,39 @@
 
 ## [Unreleased]
 
+### clientContainment 额外开销修正（2026-12-30）
+
+- `data-dsh-perf-dense` 改在 `MutationObserver` 回调（微任务，首次布局/绘制前）
+  同步计算并挂载，移除 200 ms 定时器；`updateDensity` 仅在 dense 状态变化时写属性、
+  移除时同样先判断。隔离实测（dsh 0.4.0-rc.1，300 turn markdown 长会话）：打开会话
+  的 dense 延迟由 193–657 ms 降为 0，Paint 事件 143–167→93、RasterTask 162–173→140
+  （与无插件 128–130 / 138–139 持平），样式/布局/绘制/光栅耗时均不高于无插件；
+  styleCount/layoutCount 单次验证仍略高于无插件（残余来自 containment 自身的
+  分阶段渲染）。
+- 新增 `clientIntrinsicHeightPx`（默认 120，单位 px，下限 16，浏览器页面启动时读取，
+  改后刷新页面）：`content-visibility` 离屏行的初始估算行高。实测富 markdown 会话
+  真实平均行高约 292 px，默认 120 px 会让 `scrollHeight` 从 72,745 px 在滚动中增长到
+  77,924 px 并压低同滚轮输入的上行距离；将该值调到 300 时 `scrollHeight` 仅增长
+  129 px、上行距离恢复到与无插件相同量级（逐行延迟渲染的样式/布局开销仍存在）。
+- 测试：`tests/test_client_bundle.mjs` 覆盖 observer 内同步挂载、重复回调不重写、
+  回落阈值移除及 `clientIntrinsicHeightPx` 配置/非法值回退；`tests/test_settings_bridge.mjs`
+  覆盖默认值与下限钳制。
+- `config.get` 单次超时从 3 s 放宽到 10 s，失败/超时后延迟 300 ms 重试 1 次；
+  仍失败才清理并复位幂等标志（隔离测量中主机繁忙时首包曾达 3.9 s 导致 3 s 超时
+  误判）。`tests/test_client_bundle.mjs` 覆盖重试成功与最终失败。
+- 新增 `clientAutoIntrinsicHeight`（默认开，浏览器启动时读取，改后刷新）：flow 首次
+  变为 dense 后，在两次 `requestAnimationFrame` 后采样前 30 个未跳过行的平均实际
+  高度，写入 `--dsh-perf-row-estimate` 并作为 `contain-intrinsic-size` 的估算值；
+  `clientIntrinsicHeightPx` 作为 CSS 回退值，`clientAutoIntrinsicHeight:false` 时
+  保持固定估算。实测富 markdown 会话（真实平均行高约 292 px）：首 30 行采样
+  296.4 px；100 行首屏 `scrollHeight` 在固定 120px 时 20,569 px，自动校准后
+  30,800 px（无插件 31,702 px）；500 行时 72,745→153,532 px（无插件 152,005 px）；
+  滚动上行 15×400px 实际移动 2,622→5,799 px（无插件 6,000 px），`scrollHeight`
+  滚动增长 3,377→202 px。一次性校准在 100 行时约 style 2 次/39.8 ms、layout
+  2 次/15.5 ms、RasterTask 27 次/55.8 ms（测量主机繁忙，空闲时更低），会进入
+  打开首屏阶段；它不减少滚动时逐行首次渲染的 style/layout/raster，只修正高度
+  估算与滚动行进。测试覆盖采样写入、禁用与 dense 取消清理。
+
 （下次发布的变更）
 
 ## [2.0.4] — 2026-12-27

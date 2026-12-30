@@ -36,7 +36,12 @@ function makeElement(tag) {
     tagName: tag,
     children: [],
     parentNode: null,
-    style: {},
+    style: {
+      _props: {},
+      setProperty(key, value) { this._props[key] = String(value) },
+      removeProperty(key) { const old = this._props[key]; delete this._props[key]; return old ?? '' },
+      getPropertyValue(key) { return Object.prototype.hasOwnProperty.call(this._props, key) ? this._props[key] : '' },
+    },
     attributes: {},
     isConnected: true,
     scrollTop: 0,
@@ -139,6 +144,12 @@ function createHarness({ config, fetch: customFetch }) {
   }
 
   const rafQueue = []
+  const flushRaf = () => {
+    for (let round = 0; round < 8 && rafQueue.length > 0; round++) {
+      const callbacks = rafQueue.splice(0)
+      for (const callback of callbacks) callback()
+    }
+  }
   const sandbox = {
     window: windowObject,
     document,
@@ -230,7 +241,7 @@ function createHarness({ config, fetch: customFetch }) {
 
   return {
     state, document, windowObject, rootModule, requireStub,
-    makeRemote, windowListenerCount, hasWindowListener, dispatchWindow,
+    makeRemote, windowListenerCount, hasWindowListener, dispatchWindow, flushRaf,
     apply(configModule = rootModule) {
       const host = this
       const ctx = {
@@ -301,7 +312,7 @@ function createHarness({ config, fetch: customFetch }) {
     css.includes('[data-slot="conversation.chat.flow"][data-dsh-perf-dense] > [data-chat-flow-key]:nth-child(n+31)'),
     JSON.stringify(css))
   check('off+containment: CSS carries content-visibility and intrinsic size',
-    css.includes('content-visibility: auto') && css.includes('contain-intrinsic-size: auto 120px'))
+    css.includes('content-visibility: auto') && css.includes('contain-intrinsic-size: auto var(--dsh-perf-row-estimate, 120px)'))
   // 配置确认 renderTiming=false 后诊断设施从未创建；containment 的 observer 仍连接。
   const containmentObserver = h.state.observers.find((observer) => observer.options?.attributes !== true)
   const windowObserver = h.state.observers.find((observer) => observer.options?.attributes === true)
@@ -310,7 +321,7 @@ function createHarness({ config, fetch: customFetch }) {
   check('off+containment: window listeners still removed', h.windowListenerCount() === 0, String(h.windowListenerCount()))
 }
 
-// ---- 2c. containment 阈值：80 行不触发，81 行动态触发 ----
+// ---- 2c. containment 阈值：80 行不触发，81 行在 observer 回调内同步触发，且不重复写属性 ----
 {
   const h = createHarness({ config: { renderTiming: false, clientContainment: true } })
   const flow = makeElement('div')
@@ -320,20 +331,113 @@ function createHarness({ config, fetch: customFetch }) {
     row.setAttribute('data-chat-flow-key', 'k' + i)
     flow.appendChild(row)
   }
+  let denseSets = 0
+  let denseRemoves = 0
+  const rawSet = flow.setAttribute
+  const rawRemove = flow.removeAttribute
+  flow.setAttribute = (key, value) => {
+    if (key === 'data-dsh-perf-dense') denseSets++
+    return rawSet(key, value)
+  }
+  flow.removeAttribute = (key) => {
+    if (key === 'data-dsh-perf-dense') denseRemoves++
+    return rawRemove(key)
+  }
   h.state.flows.push(flow)
   h.attach(h.makeRemote())
   h.apply()
   await settle()
-  check('containment threshold: exactly 80 rows stays normal', flow.getAttribute('data-dsh-perf-dense') === null)
+  check('containment threshold: exactly 80 rows stays normal', flow.getAttribute('data-dsh-perf-dense') === null && denseSets === 0)
 
   const extra = makeElement('div')
   extra.setAttribute('data-chat-flow-key', 'k80')
   flow.appendChild(extra)
   const observer = h.state.observers.find((item) => item.options?.childList === true && item.options?.subtree === true)
   observer?.callback()
-  await new Promise((resolve) => setTimeout(resolve, 260))
-  check('containment threshold: 81 rows becomes dense after observer', flow.getAttribute('data-dsh-perf-dense') !== null)
+  check('containment threshold: 81 rows becomes dense synchronously in observer callback', flow.getAttribute('data-dsh-perf-dense') !== null)
+  check('containment threshold: dense attribute is written once', denseSets === 1, String(denseSets))
+  observer?.callback()
+  check('containment threshold: repeated observer callback does not rewrite attribute', denseSets === 1, String(denseSets))
+
+  flow.removeChild(extra)
+  observer?.callback()
+  check('containment threshold: dropping below threshold removes attribute once', flow.getAttribute('data-dsh-perf-dense') === null && denseRemoves === 1, String(denseRemoves))
+  observer?.callback()
+  check('containment threshold: repeated callback does not rewrite removal', denseRemoves === 1, String(denseRemoves))
   h.dispatchWindow('pagehide')
+}
+
+// ---- 2d. clientIntrinsicHeightPx：配置的估算行高进入 CSS，非法值回退 120px ----
+{
+  const makeFlow = () => {
+    const flow = makeElement('div')
+    flow.setAttribute('data-slot', 'conversation.chat.flow')
+    for (let i = 0; i < 120; i++) {
+      const row = makeElement('div')
+      row.setAttribute('data-chat-flow-key', 'k' + i)
+      flow.appendChild(row)
+    }
+    return flow
+  }
+  const configured = createHarness({ config: { renderTiming: false, clientContainment: true, clientIntrinsicHeightPx: 300 } })
+  configured.state.flows.push(makeFlow())
+  configured.attach(configured.makeRemote())
+  configured.apply()
+  await settle()
+  check('containment intrinsic: configured height used in CSS',
+    configured.state.styleEl?.textContent.includes('contain-intrinsic-size: auto var(--dsh-perf-row-estimate, 300px)') === true)
+  configured.dispatchWindow('pagehide')
+
+  const invalid = createHarness({ config: { renderTiming: false, clientContainment: true, clientIntrinsicHeightPx: 0 } })
+  invalid.state.flows.push(makeFlow())
+  invalid.attach(invalid.makeRemote())
+  invalid.apply()
+  await settle()
+  check('containment intrinsic: invalid height falls back to 120px',
+    invalid.state.styleEl?.textContent.includes('contain-intrinsic-size: auto var(--dsh-perf-row-estimate, 120px)') === true)
+  invalid.dispatchWindow('pagehide')
+}
+
+// ---- 2e. clientAutoIntrinsicHeight：首屏后采样前 30 行写入 CSS 变量；关闭/回落时清理 ----
+{
+  const makeMeasuredFlow = () => {
+    const flow = makeElement('div')
+    flow.setAttribute('data-slot', 'conversation.chat.flow')
+    for (let i = 0; i < 120; i++) {
+      const row = makeElement('div')
+      row.setAttribute('data-chat-flow-key', 'k' + i)
+      row.getBoundingClientRect = () => ({ top: 0, bottom: 200, height: 200 })
+      flow.appendChild(row)
+    }
+    return flow
+  }
+  const auto = createHarness({ config: { renderTiming: false, clientContainment: true } })
+  const flow = makeMeasuredFlow()
+  auto.state.flows.push(flow)
+  auto.attach(auto.makeRemote())
+  auto.apply()
+  await settle()
+  check('containment auto estimate: not written before rAF sampling', flow.style.getPropertyValue('--dsh-perf-row-estimate') === '')
+  auto.flushRaf()
+  check('containment auto estimate: first 30 rows average written to CSS variable', flow.style.getPropertyValue('--dsh-perf-row-estimate') === '200px',
+    flow.style.getPropertyValue('--dsh-perf-row-estimate'))
+
+  while (flow.children.length > 80) flow.removeChild(flow.children[flow.children.length - 1])
+  const observer = auto.state.observers.find((item) => item.options?.childList === true && item.options?.subtree === true)
+  observer?.callback()
+  check('containment auto estimate: clearing dense state removes estimate variable',
+    flow.getAttribute('data-dsh-perf-dense') === null && flow.style.getPropertyValue('--dsh-perf-row-estimate') === '')
+  auto.dispatchWindow('pagehide')
+
+  const manual = createHarness({ config: { renderTiming: false, clientContainment: true, clientAutoIntrinsicHeight: false } })
+  const manualFlow = makeMeasuredFlow()
+  manual.state.flows.push(manualFlow)
+  manual.attach(manual.makeRemote())
+  manual.apply()
+  await settle()
+  manual.flushRaf()
+  check('containment auto estimate: disabled keeps fixed fallback variable empty', manualFlow.style.getPropertyValue('--dsh-perf-row-estimate') === '')
+  manual.dispatchWindow('pagehide')
 }
 
 // ---- 3. config 开启：包裹 → stop 还原 ----
@@ -503,7 +607,7 @@ function createHarness({ config, fetch: customFetch }) {
   check('late config after pagehide: no containment', h.state.styleEl === null)
 }
 
-// ---- 10. 配置请求失败：清理并释放幂等标志 ----
+// ---- 10. 配置请求失败：首次失败重试一次，最终失败后清理并释放幂等标志 ----
 {
   const h = createHarness({
     config: { renderTiming: true },
@@ -512,10 +616,47 @@ function createHarness({ config, fetch: customFetch }) {
   h.attach(h.makeRemote())
   h.apply()
   await settle()
+  check('config failure: first failure waits for retry', h.windowObject.__dshPerfClient === true && h.windowObject.__dshPerf === undefined
+    && h.state.observers.length === 0 && h.state.perfObservers.length === 0 && h.state.roots.length === 0)
+  await new Promise((resolve) => setTimeout(resolve, 400))
   check('config failure: no observers/roots', h.state.observers.length === 0 && h.state.perfObservers.length === 0 && h.state.roots.length === 0)
   check('config failure: globals cleaned', h.windowObject.__dshPerf === undefined && h.windowObject.__dshPerfEmit === undefined)
   check('config failure: idempotency flag reset', h.windowObject.__dshPerfClient === false)
   check('config failure: window listeners removed', h.windowListenerCount() === 0)
+  check('config failure: config.get attempted twice', h.state.fetchCalls.filter((call) => call.url.endsWith('config.get')).length === 2,
+    String(h.state.fetchCalls.filter((call) => call.url.endsWith('config.get')).length))
+}
+
+// ---- 10b. 配置请求首次失败、重试成功：containment 正常安装 ----
+{
+  let attempts = 0
+  const h = createHarness({
+    config: { renderTiming: false, clientContainment: true },
+    fetch: (url) => {
+      if (url.endsWith('config.get')) {
+        attempts += 1
+        if (attempts === 1) return Promise.reject(new Error('transient'))
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true, value: { renderTiming: false, clientContainment: true, clientIntrinsicHeightPx: 120 } }) })
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) })
+    },
+  })
+  h.attach(h.makeRemote())
+  const flow = makeElement('div')
+  flow.setAttribute('data-slot', 'conversation.chat.flow')
+  for (let i = 0; i < 120; i++) {
+    const row = makeElement('div')
+    row.setAttribute('data-chat-flow-key', 'k' + i)
+    flow.appendChild(row)
+  }
+  h.state.flows.push(flow)
+  h.apply()
+  await settle()
+  check('config retry: first failure does not tear down boot', h.windowObject.__dshPerfClient === true && h.state.styleEl === null)
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  check('config retry: second attempt installs containment', h.state.styleEl !== null && flow.getAttribute('data-dsh-perf-dense') !== null)
+  check('config retry: config.get attempted twice', attempts === 2, String(attempts))
+  h.dispatchWindow('pagehide')
 }
 
 // ---- 11. renderTiming 开启但 streams 不可用：flush/closeOpen 不得抛错 ----
