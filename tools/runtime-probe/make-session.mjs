@@ -378,8 +378,9 @@ async function verifySession(service, id, expected) {
 
 /** 把已构造好的事件写成一个 v4 会话（供 real-median 生成器复用）。 */
 export async function writeSessionEvents({ sessionsRoot, id, events, cwd = 'F:\\dsh-rt\\probe-workspace', verify = true }) {
-  const sessionMod = await import('@deepseek-ai/dsh-session')
-  const { Session, SESSION_FORMAT_VERSION } = sessionMod
+  // dsh 0.4 起 dsh-session 不再导出 Session 类（事件由 SessionStore/jsonl 后端校验）；
+  // 直接写 headered 事件数组，0.3/0.4 通用。
+  const { SESSION_FORMAT_VERSION } = await import('@deepseek-ai/dsh-session')
   mkdirSync(sessionsRoot, { recursive: true })
   const header = {
     version: SESSION_FORMAT_VERSION,
@@ -389,11 +390,10 @@ export async function writeSessionEvents({ sessionsRoot, id, events, cwd = 'F:\\
     isSeeded: false,
     delegationDepth: 0,
   }
-  const session = Session.create(id, events, header)
   const { ctx, service } = await loadJsonlBackend(sessionsRoot)
   try {
-    const handle = await service.create(session.header, { inheritedEventCount: 0 })
-    await handle.append(session.snapshotEvents())
+    const handle = await service.create(header, { inheritedEventCount: 0 })
+    await handle.append(events)
     await handle.close()
     let verified = null
     if (verify) verified = await verifySession(service, id, { events: events.length })
@@ -411,7 +411,7 @@ export async function generateSession({
   pad = 160, profile = 'plain', toolBytes = 12000, seed, verify = true, timeBase,
 }) {
   const sessionMod = await import('@deepseek-ai/dsh-session')
-  const { Session, SESSION_FORMAT_VERSION } = sessionMod
+  const { SESSION_FORMAT_VERSION } = sessionMod
 
   mkdirSync(sessionsRoot, { recursive: true })
   // 后端 root 就设成隔离 home 的 sessions 根：路径布局与 dsh 自己产出的完全一致
@@ -438,10 +438,8 @@ export async function generateSession({
     expected = { events: events.length }
   }
 
-  const session = Session.create(id, events, header)
-
-  const handle = await service.create(session.header, { inheritedEventCount: 0 })
-  await handle.append(session.snapshotEvents())
+  const handle = await service.create(header, { inheritedEventCount: 0 })
+  await handle.append(events)
   await handle.close()
 
   let verified = null

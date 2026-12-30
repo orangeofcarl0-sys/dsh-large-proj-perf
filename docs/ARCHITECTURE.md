@@ -166,10 +166,15 @@ createDeps({ ctx, config, stats, log, logErr, disposers,
   `clientContainment===true` 装 CSS/observer，仅 `renderTiming===true` 创建
   collector/windows/`$stream` socket 钩子/highlighter 并暴露 `window.__dshPerf`。
 - `streams.current` 形状始终完整（`frames: null | []`），`closeOpen` 用
-  `Array.isArray` 守卫；配置失败/超时/`pagehide` 会清理并复位幂等标志，迟到的
-  配置响应不得再安装。
-- containment：行数 >80 时给 flow 打 `data-dsh-perf-dense`，第 30 行之后
-  `content-visibility:auto; contain-intrinsic-size:auto 120px`。
+  `Array.isArray` 守卫；`config.get` 失败/超时后延迟 300 ms 重试 1 次，仍失败或
+  `pagehide` 时清理并复位幂等标志，迟到的配置响应不得再安装。
+- containment：行数 >80 时给 flow 打 `data-dsh-perf-dense`（`MutationObserver`
+  回调微任务内同步判断，属性状态不变时不重写，避免首屏二次重排/重绘），第 30 行
+  之后 `content-visibility:auto; contain-intrinsic-size:auto var(--dsh-perf-row-estimate, <n>px)`，
+  `<n>` 来自 `clientIntrinsicHeightPx`（默认 120，范围下限 16）。`clientAutoIntrinsicHeight`
+  默认开启：首次变为 dense 后的两次 `requestAnimationFrame` 采样前 30 个未跳过行的
+  平均实际高度，写入 flow 的 `--dsh-perf-row-estimate`；样本不足或越界时保留回退值，
+  dense 取消/卸载时清除变量。
 - 诊断采集：LoAF（`blockingDuration`）→ 退回 `longtask`；100 ms 心跳；
   `$stream` 名称追踪；`remote.streams.socket` 的 `event.timeStamp` 帧到达；
   首屏/跳转/滚动窗口；`perf.report` 独立 64 KiB body 上限。

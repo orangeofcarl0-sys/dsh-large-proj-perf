@@ -181,15 +181,17 @@ const { DEFAULT_CONFIG } = await import('../lib/config.js')
   }
 
   const setRes = await request('config.set', {
-    renderTiming: true, clientContainment: false, backfillOnBoot: true,
+    renderTiming: true, clientContainment: false, clientIntrinsicHeightPx: 300, clientAutoIntrinsicHeight: false, backfillOnBoot: true,
   })
-  check('config.set: 200 and applied', setRes.status === 200 && config.renderTiming === true && config.clientContainment === false)
+  check('config.set: 200 and applied', setRes.status === 200 && config.renderTiming === true && config.clientContainment === false
+    && config.clientIntrinsicHeightPx === 300 && config.clientAutoIntrinsicHeight === false)
   check('config.set: restartRequired lists install-time key',
     JSON.stringify(setRes.body.restartRequired) === '["renderTiming"]', JSON.stringify(setRes.body.restartRequired))
-  check('config.set: reloadRequired lists browser-startup key',
-    JSON.stringify(setRes.body.reloadRequired) === '["clientContainment"]', JSON.stringify(setRes.body.reloadRequired))
+  check('config.set: reloadRequired lists browser-startup keys',
+    JSON.stringify(setRes.body.reloadRequired) === '["clientContainment","clientIntrinsicHeightPx","clientAutoIntrinsicHeight"]', JSON.stringify(setRes.body.reloadRequired))
   check('config.set: settings persistence reported', setRes.body.settingsPersistence?.persisted === true
-    && persistedPatch?.renderTiming === true && persistedPatch?.backfillOnBoot === true)
+    && persistedPatch?.renderTiming === true && persistedPatch?.backfillOnBoot === true && persistedPatch?.clientIntrinsicHeightPx === 300
+    && persistedPatch?.clientAutoIntrinsicHeight === false)
 
   // 运行期改 renderTiming 未安装计时点：perf.report 必须仍 404
   const disabled = await request('perf.report', { samples: [{ kind: 'open' }] })

@@ -141,6 +141,8 @@ NaN / Infinity 直接拒绝。
 | `fastTitleInput` | `true` | — | `titleInput` 全文清洗的 fast path |
 | `memoryBudgetBytes` | `536870912` | 字节 | 事件缓存总预算（512 MiB，按内容估算）；`0` 关闭 |
 | `clientContainment` | `true` | — | 长转录离屏行 `content-visibility`（批量翻页阻塞 1,589 → 705 ms） |
+| `clientIntrinsicHeightPx` | `120` | px | `content-visibility` 离屏行的初始/回退估算行高（`contain-intrinsic-size: auto var(--dsh-perf-row-estimate, <n>px)`，下限 16）；改完刷新页面 |
+| `clientAutoIntrinsicHeight` | `true` | — | 首屏绘制后采样前 30 个未跳过行的平均高度写入 `--dsh-perf-row-estimate`；`false` 时固定使用 `clientIntrinsicHeightPx`。改完刷新页面 |
 | `heapWarnBytes` | `6442450944` | 字节 | heap 上限告警阈值（6 GiB） |
 | `chunkedMaterialize` | `true` | — | 分片落盘（dsh 0.3/0.4 协议） |
 | `materializeChunkEvents` | `50000` | 事件 | 每帧事件数（下限 1000） |
@@ -160,7 +162,7 @@ NaN / Infinity 直接拒绝。
 变量，见下）：`fastTurnOutline` / `fastMessageFeedback` / `fastTitleInput` /
 `chunkedMaterialize` / `memoryBudgetBytes` / `renderTiming` /
 `maxInitialMessages` / `maxPageBytes` / `heapWarnBytes`；
-`clientContainment` 由浏览器在页面启动时取一次，改完刷新页面。其余键在下次使用时重读。
+`clientContainment`、`clientIntrinsicHeightPx` 与 `clientAutoIntrinsicHeight` 由浏览器在页面启动时取一次，改完刷新页面。其余键在下次使用时重读。
 `config.set` 会为这些键返回 `restartRequired` / `reloadRequired`，并在
 `settingsPersistence` 中报告 profile 持久化是否成功（失败时带 `reason`，不再静默）。
 
@@ -261,7 +263,7 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
 `config.set` 会返回 `restartRequired` / `reloadRequired`：`fastTurnOutline` /
 `fastMessageFeedback` / `fastTitleInput` / `chunkedMaterialize` / `memoryBudgetBytes` /
 `renderTiming` / `maxInitialMessages` / `maxPageBytes` / `heapWarnBytes` 只在安装时
-读一次，改了要重启；`clientContainment` 由浏览器在页面启动时取一次，改完刷新页面；
+读一次，改了要重启；`clientContainment` / `clientIntrinsicHeightPx` / `clientAutoIntrinsicHeight` 由浏览器在页面启动时取一次，改完刷新页面；
 `backfillOnBoot` 相关的补行任务在启动 15 秒后才跑；其余开关即时生效。
 `settingsPersistence.persisted === false` 表示 profile 持久化没有成功，`reason` 给出
 原因（例如 settings 服务不可用或找不到本插件 entry）。
@@ -287,6 +289,10 @@ dsh 内部结构已变，对应补丁已自动跳过（功能回退到官方实�
   `content-visibility` 减轻离屏行的布局代价，不能减少挂载数量；向上翻页会持续
   累积 DOM 与堆（实测 600 行区间约 73 KiB/行）。**回合跳转是最极端的路径**：一次
   跳到早期 turn 会挂载上千行（实测 +1 375 行、主线程阻塞 1.7 秒）。
+  离屏行的初始/回退估算行高为 `clientIntrinsicHeightPx`（默认 120 px）；
+  `clientAutoIntrinsicHeight`（默认 `true`）会在首屏绘制后采样前 30 个未跳过行的
+  平均高度，自动校准会话级估算（`--dsh-perf-row-estimate`）以减少滚动高度漂移；
+  设为 `false` 则固定使用 `clientIntrinsicHeightPx`，可按会话内容手工调高/调低。
 
 ## 开发
 
